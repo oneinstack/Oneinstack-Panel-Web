@@ -1,6 +1,30 @@
 import http from "@/api";
 
+export interface InstallAdvice {
+  version: string
+  recommended: string
+  versions: string[]
+  reasonMetric?: string
+  reasonThreshold?: number
+  channelVersion?: string
+  reason: string
+  sampledAt: string
+  cores: number
+  availableMiB: number
+  installFreeMiB: number
+  buildPeakMiB?: number
+  preferredBuildDiskMiB?: number
+  buildFreeMiB: number
+  dataFreeMiB?: number
+  remainingMiB?: number
+  fields: Array<{ key: string; unit: string; suggested: number; effective?: number; min: number; max: number }> | null
+  warning?: string
+  block?: string
+}
+
 export const softwareApi = {
+  getInstallAdvice: (request: { key: string; version: string; installDir: string; dataDir: string; values: Record<string,string> }) =>
+    http.post<{ data: InstallAdvice }>("/soft/install/advice", request, { silentError: true }),
   /** 获取软件列表 */
   getSoftList: (obj: any) => {
     return http.post("/soft/list", obj);

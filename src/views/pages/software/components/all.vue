@@ -9,6 +9,7 @@ import { HttpRequestError } from '@/api'
 import { Api } from '@/api/modules'
 import { useSoftwareTaskStore, type SoftwareTask } from '@/stores/modules/softwareTask';
 import InstallTaskDrawer from './InstallTaskDrawer.vue'
+import InstallResourceAdvice from './InstallResourceAdvice.vue'
 import ServiceConfigDrawer from './ServiceConfigDrawer.vue'
 import PanelPasswordPrompt from './PanelPasswordPrompt.vue'
 import { isOperationCancelled, submitOperation } from '@/utils/operationPreview'
@@ -125,6 +126,19 @@ const installForm = reactive<FormProps['data']>({
 })
 const installVersions = ref<string[]>([])
 const installRecommendedVersion = ref('')
+const adviceEnabled = ref(false)
+const adviceBlocked = ref(false)
+const adviceValues = ref<Record<string, string>>({})
+const adviceVersionField = computed(() => installForm.items.find(f => isSoftwareVersionField(f))?.prop || 'version')
+function applyAdviceVersion(version: string, recommended: string, versions: string[]) {
+  installVersions.value = versions
+  installRecommendedVersion.value = recommended
+  installForm.value[adviceVersionField.value] = version
+}
+function applyAdviceValues(values: Record<string, string>, blocked: boolean) {
+  adviceValues.value = values
+  adviceBlocked.value = blocked
+}
 
 const drawer = reactive({
   show: false,
@@ -734,6 +748,9 @@ const openInstallForm = (
 ) => {
   if (!item) return
   showPackageUpdateHint.value = operation === 'upgrade' && componentPackageUpdate(item)
+  adviceEnabled.value = operation === 'install' && ['redis', 'db', 'php'].includes(item.key) && !isInstalled(item)
+  adviceBlocked.value = adviceEnabled.value
+  adviceValues.value = {}
   installVersions.value = getInstallVersions(item)
   const explicitSecurityMigration = operation === 'upgrade' && !!item.securityWarning && !item.recommendedVersion
   installRecommendedVersion.value = explicitSecurityMigration ? '' : String(recommendedVersion(item) || '').trim()
@@ -747,7 +764,7 @@ const openInstallForm = (
   installForm.value.key = item.key
   installForm.value.version = version
   const config = [...parseParams(item.params)]
-  if (explicitSecurityMigration && !config.some(isSoftwareVersionField)) {
+  if ((explicitSecurityMigration || adviceEnabled.value) && !config.some(isSoftwareVersionField)) {
     config.unshift({ key: 'software-version', name: t('software.selectVersion', 'Select an available software version'), required: true })
   }
   installForm.items = config
@@ -834,7 +851,7 @@ const buildInstallPayload = (request: Record<string, any>) => {
 }
 
 const handleInstall = async () => {
-  if (submitting.value || !canReadSoftware.value || !canInstallSoftware.value) return
+  if ((adviceEnabled.value && adviceBlocked.value) || submitting.value || !canReadSoftware.value || !canInstallSoftware.value) return
   const request = { ...installForm.value }
   const versionField = installForm.items.find((field) => isSoftwareVersionField(field))
   if (versionField) {
@@ -846,6 +863,7 @@ const handleInstall = async () => {
   }
   submitting.value = true
   const payload = buildInstallPayload(request)
+  if (adviceEnabled.value) Object.assign(payload.parameters, adviceValues.value)
   try {
     const { data: result } = await submitOperation('software.install', payload, {
       forceConfirm: true,
@@ -1401,7 +1419,7 @@ watch(
       :on-close="drawer.onClose"
       :on-confirm="drawer.onConfirm"
       :loading="submitting"
-      :confirm-disabled="submitting"
+      :confirm-disabled="submitting || (adviceEnabled && adviceBlocked)"
       :close-disabled="submitting"
       :close-on-click-modal="!submitting"
       :close-on-press-escape="!submitting"
@@ -1409,6 +1427,11 @@ watch(
       body-mode="compact"
     >
       <div class="software-install-panel">
+        <InstallResourceAdvice v-if="drawer.show && adviceEnabled" :key="String(installForm.value.key)"
+          :software="String(installForm.value.key)" :version="String(installForm.value[adviceVersionField] || '')"
+          :install-dir="String(installForm.value['install-dir'] || installForm.value.INSTALL_DIR || '')"
+          :data-dir="String(installForm.value['data-dir'] || installForm.value.DATA_DIR || '')"
+          @selection="applyAdviceVersion" @state="applyAdviceValues" />
         <el-alert
           v-if="showPackageUpdateHint"
           type="warning"
