@@ -80,6 +80,7 @@ export const responseInterceptor = async (response: AxiosResponse) => {
  * @param error Axios 异常对象
  */
 export const responseErrorInterceptor = async (error: AxiosError) => {
+  if (error.code === "ERR_CANCELED") throw error;
   const config = (error.config || {}) as InternalRequestConfig;
   const response = error.response;
   const data = await parseBlobPayload(response?.data);

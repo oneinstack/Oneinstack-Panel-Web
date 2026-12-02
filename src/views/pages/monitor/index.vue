@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
-import type { EChartsOption, EChartsType } from 'echarts'
+import type { EChartsOption } from 'echarts'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Bell, Delete, EditPen } from '@element-plus/icons-vue'
 import { Api } from '@/api/modules'
@@ -494,7 +494,6 @@ const historyChartOptions = computed<Record<MonitorHistoryGroup, EChartsOption>>
   })) as Record<MonitorHistoryGroup, EChartsOption>
 })
 
-const initTrend = (instance: EChartsType) => instance.setOption(trendOption.value)
 const formatTime = (value?: string) => value ? new Date(value).toLocaleString() : '—'
 const formatPercent = (value?: number) => Number.isFinite(value) ? `${Number(value).toFixed(1)}%` : '—'
 const formatRate = (value?: number) => {
@@ -592,25 +591,46 @@ const serviceStateType = (service: ComponentHealthState) => {
 const serviceSilenced = (service: ComponentHealthState) =>
   Boolean(service.silencedUntil && new Date(service.silencedUntil).getTime() > Date.now())
 
-const loadDashboard = async () => {
+const pageRequests = new AbortController()
+const historyPanel = ref<HTMLElement>()
+let historyObserver: IntersectionObserver | undefined
+let dashboardRequest = 0
+
+const loadDashboard = async (fullTrend = false) => {
   if (!canReadMonitor.value) return
+  const request = ++dashboardRequest
   dashboardLoading.value = true
   try {
-    const from = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString()
+    const cutoff = Date.now() - 24 * 60 * 60 * 1000
+    const previous = metrics.value
+    const last = previous[previous.length - 1]
+    const incremental = !fullTrend && last && Date.parse(last.capturedAt) >= cutoff
+    const from = incremental ? last.capturedAt : new Date(cutoff).toISOString()
     const [summaryResponse, metricResponse, serviceResponse] = await Promise.all([
-      Api.getMonitorSummary(),
-      Api.getMonitorMetrics({ from, limit: 2000 }),
-      Api.getMonitorServiceHealth()
+      Api.getMonitorSummary(pageRequests.signal),
+      Api.getMonitorMetrics({ from, limit: 2000 }, pageRequests.signal),
+      Api.getMonitorServiceHealth(undefined, pageRequests.signal)
     ])
+    if (request !== dashboardRequest || pageRequests.signal.aborted) return
     summary.value = summaryResponse.data
-    metrics.value = metricResponse.data || []
+    const received: MetricSample[] = metricResponse.data || []
+    if (incremental) {
+      // The API includes the boundary timestamp. IDs distinguish samples taken at the same time.
+      const newSamples = received.filter((item) => item.capturedAt !== last.capturedAt || item.id > last.id)
+      if (newSamples.length || Date.parse(previous[0].capturedAt) < cutoff) {
+        metrics.value = previous.filter((item) => Date.parse(item.capturedAt) >= cutoff).concat(newSamples).slice(-2000)
+      }
+    } else {
+      metrics.value = received
+    }
     serviceHealth.value = serviceResponse.data || []
   } finally {
-    dashboardLoading.value = false
+    if (request === dashboardRequest) dashboardLoading.value = false
   }
 }
 
 const loadMonitorHistory = async () => {
+  historyObserver?.disconnect()
   if (!canReadMonitorHistory.value) {
     historyData.value = {
       ...historyData.value,
@@ -624,7 +644,7 @@ const loadMonitorHistory = async () => {
     const response = await Api.getMonitorHistory({
       from: from?.toISOString(),
       to: to?.toISOString()
-    })
+    }, pageRequests.signal)
     const normalized = normalizeMonitorHistory(response)
     historyData.value = normalized
     if (normalized.range?.from && normalized.range?.to) {
@@ -651,7 +671,7 @@ const checkServiceHealth = async () => {
   try {
     const { data } = await Api.checkMonitorServiceHealth()
     serviceHealth.value = data || []
-    const { data: currentSummary } = await Api.getMonitorSummary()
+    const { data: currentSummary } = await Api.getMonitorSummary(pageRequests.signal)
     summary.value = currentSummary
     ElMessage.success(t('monitor.messages.serviceHealthChecked', 'Component service health check completed'))
   } finally {
@@ -663,7 +683,7 @@ const silenceServiceHealth = async (service: ComponentHealthState, minutes: numb
   if (!canSilenceRule.value) return
   await Api.silenceMonitorServiceHealth(service.component, minutes)
   ElMessage.success(minutes ? t('monitor.messages.serviceSilenced', '{name} alerts silenced for 1 hour', { name: service.displayName }) : t('monitor.messages.serviceSilenceCleared', 'Component alert silence cleared'))
-  const { data } = await Api.getMonitorServiceHealth()
+  const { data } = await Api.getMonitorServiceHealth(undefined, pageRequests.signal)
   serviceHealth.value = data || []
 }
 
@@ -671,7 +691,7 @@ const loadRules = async () => {
   if (!canReadRules.value) return
   tableLoading.value = true
   try {
-    const { data } = await Api.getMonitorRules()
+    const { data } = await Api.getMonitorRules(pageRequests.signal)
     rules.value = data || []
   } finally {
     tableLoading.value = false
@@ -685,7 +705,7 @@ const loadEvents = async () => {
     const { data } = await Api.getMonitorEvents({
       ...eventFilters,
       severity: eventSeverityDisabled.value ? '' : eventFilters.severity
-    })
+    }, pageRequests.signal)
     events.value = data?.data || []
     eventTotal.value = data?.total || 0
   } finally {
@@ -710,7 +730,7 @@ const loadChannels = async () => {
   if (!canReadChannels.value) return
   tableLoading.value = true
   try {
-    const { data } = await Api.getMonitorChannels()
+    const { data } = await Api.getMonitorChannels(pageRequests.signal)
     channels.value = data || []
   } finally {
     tableLoading.value = false
@@ -721,7 +741,7 @@ const loadDeliveries = async () => {
   if (!canReadRecords.value) return
   tableLoading.value = true
   try {
-    const { data } = await Api.getMonitorDeliveries(deliveryFilters)
+    const { data } = await Api.getMonitorDeliveries(deliveryFilters, pageRequests.signal)
     deliveries.value = data?.data || []
     deliveryTotal.value = data?.total || 0
   } finally {
@@ -739,7 +759,7 @@ const refreshCurrentTab = (value?: string) => {
 }
 
 const refreshAll = async () => {
-  await Promise.all([loadDashboard(), loadMonitorHistory(), refreshCurrentTab()])
+  await Promise.all([loadDashboard(true), loadMonitorHistory(), refreshCurrentTab()])
 }
 
 const openCreateRule = () => {
@@ -897,11 +917,25 @@ const deleteChannel = async (channel: NotificationChannel) => {
 }
 
 let refreshTimer: ReturnType<typeof setInterval> | undefined
-onMounted(async () => {
-  await Promise.all([loadDashboard(), loadMonitorHistory(), refreshCurrentTab()])
-  refreshTimer = setInterval(() => void loadDashboard(), 60_000)
+onMounted(() => {
+  void Promise.allSettled([loadDashboard(), refreshCurrentTab()])
+  if (historyPanel.value && typeof IntersectionObserver !== 'undefined') {
+    historyObserver = new IntersectionObserver((entries) => {
+      if (!pageRequests.signal.aborted && entries.some((entry) => entry.isIntersecting)) {
+        void Promise.allSettled([loadMonitorHistory()])
+      }
+    }, { rootMargin: '200px' })
+    historyObserver.observe(historyPanel.value)
+  } else {
+    void Promise.allSettled([loadMonitorHistory()])
+  }
+  refreshTimer = setInterval(() => {
+    if (!document.hidden && !dashboardLoading.value) void Promise.allSettled([loadDashboard()])
+  }, 60_000)
 })
 onUnmounted(() => {
+  pageRequests.abort()
+  historyObserver?.disconnect()
   if (refreshTimer) clearInterval(refreshTimer)
 })
 </script>
@@ -1019,12 +1053,12 @@ onUnmounted(() => {
         <span>{{ $t('monitor.networkRates', { receive: formatRate(summary.latest?.networkReceiveBps), send: formatRate(summary.latest?.networkSendBps) }) }}</span>
       </div>
       <div v-if="metrics.length" class="chart-wrap">
-        <BasicChart :option="trendOption" :on-init="initTrend" />
+        <BasicChart :option="trendOption" />
       </div>
       <el-empty v-else :description="$t('monitor.waitingSample')" />
     </div>
 
-    <div class="history-panel" v-loading="historyLoading">
+    <div ref="historyPanel" class="history-panel" v-loading="historyLoading">
       <div class="history-panel__heading">
         <div>
           <h3>{{ $t('monitor.historySamples') }}</h3>

@@ -1,7 +1,15 @@
+<script lang="ts">
+import { init, use } from 'echarts/core'
+import { GaugeChart, LineChart, PieChart } from 'echarts/charts'
+import { GridComponent, LegendComponent, TooltipComponent, VisualMapPiecewiseComponent } from 'echarts/components'
+import { CanvasRenderer } from 'echarts/renderers'
+use([CanvasRenderer, LineChart, GaugeChart, PieChart, GridComponent, LegendComponent, TooltipComponent, VisualMapPiecewiseComponent])
+</script>
+
 <script setup lang="ts">
 import { watch, onMounted, onUnmounted, useTemplateRef } from 'vue'
-import * as echarts from 'echarts'
-import type { EChartsOption, EChartsType } from 'echarts'
+import type { EChartsOption } from 'echarts'
+import type { EChartsType } from 'echarts/core'
 
 interface Props {
   option?: EChartsOption | null
@@ -23,7 +31,7 @@ watch(
 const observer = new ResizeObserver(() => chartInstance.resize())
 onMounted(() => {
   if (!chartBox.value) return
-  chartInstance = echarts.init(chartBox.value)
+  chartInstance = init(chartBox.value)
   props.onInit?.(chartInstance)
   if (props.option) chartInstance.setOption(props.option, true)
   observer.observe(chartBox.value as HTMLElement)

@@ -5,8 +5,8 @@ import { useAppStore } from '@/stores/modules/app';
 import { Api } from '@/api/modules'
 import sutil from '@/utils/sutil'
 import { Scope } from 'tools-vue3'
-import { EChartsOption } from 'echarts'
-import * as echarts from 'echarts'
+import type { EChartsOption } from 'echarts'
+import { graphic } from 'echarts/core'
 import basicChart from '@/components/echarts/basic-chart.vue'
 import { ElMessage } from 'element-plus'
 import System from '@/utils/System'
@@ -66,6 +66,8 @@ interface CpuSummary {
   physical_cores?: number
 }
 
+let latestSystemInfo: Awaited<ReturnType<typeof Api.getSysinfo>>['data']
+let latestMonitor: Awaited<ReturnType<typeof Api.getSysMonitor>>['data']
 const monitorChartMaxPoints = 60
 
 const formatCoreValue = (value?: number, digits = 2) => {
@@ -190,9 +192,9 @@ const conf = reactive({
         ascend: [],
         descend: []
       }
-      conf.monitorData.update(true)
+      conf.monitorData.render(true)
     },
-    handleChangeCard: () => conf.monitorData.update(),
+    handleChangeCard: () => conf.monitorData.render(),
     chartData: {
       times: [],
       ascend: [],
@@ -286,7 +288,7 @@ const conf = reactive({
             },
             areaStyle: {
               opacity: 1,
-              color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
+              color: new graphic.LinearGradient(0, 0, 0, 1, [
                 { offset: 0, color: 'rgba(255, 173, 121, 0.42)' },
                 { offset: 0.55, color: 'rgba(255, 173, 121, 0.16)' },
                 { offset: 1, color: 'rgba(255, 173, 121, 0)' }
@@ -321,7 +323,7 @@ const conf = reactive({
             },
             areaStyle: {
               opacity: 1,
-              color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
+              color: new graphic.LinearGradient(0, 0, 0, 1, [
                 { offset: 0, color: 'rgba(121, 209, 255, 0.42)' },
                 { offset: 0.55, color: 'rgba(121, 209, 255, 0.16)' },
                 { offset: 1, color: 'rgba(121, 209, 255, 0)' }
@@ -338,10 +340,16 @@ const conf = reactive({
         ]
       }
     },
-    update: async (isCardChange = false) => {
+    update: async () => {
       if (!canReadMonitor.value) return
-      const { data: res } = await Api.getSysMonitor()
-      if (!conf.monitorData.options.length || isCardChange) {
+      latestMonitor = (await Api.getSysMonitor()).data
+      conf.monitorData.render()
+    },
+    render: (isCardChange = false) => {
+      const res = latestMonitor
+      if (!res || !canReadMonitor.value) return
+      const devices = res[conf.monitorData.selectedType] as { Name: string }[]
+      if (!conf.monitorData.options.length || isCardChange || !devices.some((item) => item.Name === conf.monitorData.selectedCard.label)) {
         conf.monitorData.options = (res[conf.monitorData.selectedType] as any[])
           .map((item: any, i: number) => {
             const option = { label: item.Name, value: i }
@@ -528,10 +536,15 @@ const conf = reactive({
       physicalCores: '--'
     },
     getStatusLabel: (item: Options) => item.labelKey ? t(item.labelKey, item.label) : item.label,
-    handleStatusChange: () => conf.statusData.update(),
+    handleStatusChange: () => conf.statusData.render(),
     update: async () => {
       if (!canReadDashboard.value) return
-      const { data: res } = await Api.getSysinfo()
+      latestSystemInfo = (await Api.getSysinfo()).data
+      conf.statusData.render()
+    },
+    render: () => {
+      const res = latestSystemInfo
+      if (!res || !canReadDashboard.value) return
       switch (conf.statusData.selected.value) {
         case 1:
           {

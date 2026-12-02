@@ -2,12 +2,12 @@ import http from "@/api";
 
 export const monitorApi = {
   /** 获取监控与告警摘要 */
-  getMonitorSummary: () => {
-    return http.get("/monitor/summary");
+  getMonitorSummary: (signal?: AbortSignal) => {
+    return http.get("/monitor/summary", undefined, { signal });
   },
   /** 获取已安装组件的服务健康状态 */
-  getMonitorServiceHealth: (obj?: { includeNotInstalled?: boolean }) => {
-    return http.get("/monitor/services", obj);
+  getMonitorServiceHealth: (obj?: { includeNotInstalled?: boolean }, signal?: AbortSignal) => {
+    return http.get("/monitor/services", obj, { signal });
   },
   /** 立即执行一次组件服务健康检查 */
   checkMonitorServiceHealth: () => {
@@ -21,16 +21,16 @@ export const monitorApi = {
     );
   },
   /** 获取历史监控指标 */
-  getMonitorMetrics: (obj?: any) => {
-    return http.get("/monitor/metrics", obj);
+  getMonitorMetrics: (obj?: any, signal?: AbortSignal) => {
+    return http.get("/monitor/metrics", obj, { signal });
   },
   /** 获取分组监控历史样本 */
-  getMonitorHistory: (obj?: { from?: string; to?: string }) => {
-    return http.get("/monitor/history", obj);
+  getMonitorHistory: (obj?: { from?: string; to?: string }, signal?: AbortSignal) => {
+    return http.get("/monitor/history", obj, { signal });
   },
   /** 获取告警规则 */
-  getMonitorRules: () => {
-    return http.get("/monitor/rules");
+  getMonitorRules: (signal?: AbortSignal) => {
+    return http.get("/monitor/rules", undefined, { signal });
   },
   /** 创建告警规则 */
   createMonitorRule: (obj: any) => {
@@ -49,16 +49,16 @@ export const monitorApi = {
     return http.post(`/monitor/rules/${id}/silence`, { minutes });
   },
   /** 获取告警事件 */
-  getMonitorEvents: (obj?: any) => {
-    return http.get("/monitor/events", obj);
+  getMonitorEvents: (obj?: any, signal?: AbortSignal) => {
+    return http.get("/monitor/events", obj, { signal });
   },
   /** 获取通知投递记录 */
-  getMonitorDeliveries: (obj?: any) => {
-    return http.get("/monitor/deliveries", obj);
+  getMonitorDeliveries: (obj?: any, signal?: AbortSignal) => {
+    return http.get("/monitor/deliveries", obj, { signal });
   },
   /** 获取通知通道 */
-  getMonitorChannels: () => {
-    return http.get("/monitor/channels");
+  getMonitorChannels: (signal?: AbortSignal) => {
+    return http.get("/monitor/channels", undefined, { signal });
   },
   /** 创建通知通道 */
   createMonitorChannel: (obj: any) => {

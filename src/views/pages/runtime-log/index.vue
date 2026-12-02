@@ -61,6 +61,7 @@ const oldestID = ref(0)
 const latestID = ref(0)
 const autoScroll = ref(true)
 const consoleBox = ref<HTMLElement>()
+const pageRequests = new AbortController()
 let eventSource: EventSource | undefined
 let statsTimer: ReturnType<typeof setInterval> | undefined
 
@@ -93,10 +94,16 @@ const queryParams = (extra: Record<string, any> = {}) => ({
   ...extra
 })
 
+let statsPending = false
 const loadStats = async () => {
-  if (!canReadRuntimeLog.value) return
-  const { data } = await Api.getRuntimeLogStats()
-  stats.value = data
+  if (!canReadRuntimeLog.value || statsPending) return
+  statsPending = true
+  try {
+    const { data } = await Api.getRuntimeLogStats(pageRequests.signal)
+    stats.value = data
+  } finally {
+    statsPending = false
+  }
 }
 
 const appendEntry = (entry: RuntimeLogEntry) => {
@@ -133,7 +140,7 @@ const loadInitial = async () => {
   disconnectStream()
   loading.value = true
   try {
-    const { data } = await Api.getRuntimeLogs(queryParams({ limit: 500 }))
+    const { data } = await Api.getRuntimeLogs(queryParams({ limit: 500 }), pageRequests.signal)
     const result = data as RuntimeLogResult
     entries.value = (result.items || []).sort((left, right) => left.id - right.id).slice(-MAX_VISIBLE_LOGS)
     oldestID.value = entries.value[0]?.id || result.oldestId || 0
@@ -156,7 +163,7 @@ const loadOlder = async () => {
     const { data } = await Api.getRuntimeLogs(queryParams({
       beforeId: oldestID.value,
       limit: Math.min(500, remaining)
-    }))
+    }), pageRequests.signal)
     mergeResult(data as RuntimeLogResult, true)
   } finally {
     loadingOlder.value = false
@@ -167,7 +174,7 @@ const catchUp = async () => {
   if (!canReadRuntimeLog.value) return
   let cursor = latestID.value
   for (let page = 0; page < 10; page++) {
-    const { data } = await Api.getRuntimeLogs(queryParams({ afterId: cursor, limit: 1000 }))
+    const { data } = await Api.getRuntimeLogs(queryParams({ afterId: cursor, limit: 1000 }), pageRequests.signal)
     const result = data as RuntimeLogResult
     for (const entry of result.items || []) appendEntry(entry)
     cursor = result.nextCursor || cursor
@@ -186,7 +193,7 @@ const streamURL = () => {
 }
 
 const connectStream = () => {
-  if (historicalMode.value || streamState.value === 'paused') return
+  if (pageRequests.signal.aborted || historicalMode.value || streamState.value === 'paused') return
   disconnectStream(false)
   streamState.value = 'connecting'
   eventSource = new EventSource(streamURL(), { withCredentials: true })
@@ -313,12 +320,15 @@ const scrollToBottom = async () => {
 
 const formatTime = (value: string) => new Date(value).toLocaleString()
 
-onMounted(async () => {
-  await Promise.all([loadStats(), loadInitial()])
-  statsTimer = setInterval(() => void loadStats(), 30_000)
+onMounted(() => {
+  statsTimer = setInterval(() => {
+    if (!document.hidden) void Promise.allSettled([loadStats()])
+  }, 30_000)
+  void Promise.allSettled([loadStats(), loadInitial()])
 })
 
 onUnmounted(() => {
+  pageRequests.abort()
   disconnectStream()
   if (statsTimer) clearInterval(statsTimer)
 })
