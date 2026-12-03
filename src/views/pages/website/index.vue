@@ -884,6 +884,7 @@ const conf = reactive({
     confirmName: '',
     databaseId: 0,
     deleteFiles: false,
+    allowMissingRoot: false,
     databases: [] as any[],
     open: (type: 'delete', row?: any) => {
       if (!canDeleteWebsite.value) return
@@ -892,6 +893,7 @@ const conf = reactive({
       conf.dialog.confirmName = ''
       conf.dialog.databaseId = 0
       conf.dialog.deleteFiles = false
+      conf.dialog.allowMissingRoot = false
       switch (type) {
         case 'delete':
           conf.dialog.title = t('website.deleteConfirmTitle', '网站删除确认')
@@ -924,7 +926,8 @@ const conf = reactive({
           id: conf.dialog.row.id,
           confirmName: conf.dialog.confirmName,
           databaseId: conf.dialog.databaseId || undefined,
-          deleteFiles: conf.dialog.deleteFiles
+          deleteFiles: conf.dialog.allowMissingRoot ? false : conf.dialog.deleteFiles,
+          allowMissingRoot: conf.dialog.allowMissingRoot
         })
         const { taskId, approvalId, status } = extractWebsiteOperationMeta(response)
         const responseMessage = [
@@ -934,7 +937,7 @@ const conf = reactive({
           response?.data?.detail
         ].find((item) => typeof item === 'string' && item.trim())
         if (taskId) {
-          ElMessage.success(t('website.deleteTaskCreated', '安全删除任务已创建，完整快照验证成功后才会删除网站'))
+          ElMessage.success(t('website.deleteTaskCreated', '安全删除任务已创建，快照验证成功后才会删除网站'))
           backupDrawer.open(conf.dialog.row)
           conf.dialog.show = false
           conf.website.getData()
@@ -1288,7 +1291,7 @@ loadServiceStatuses()
     <custom-dialog v-model="conf.dialog.show" :title="conf.dialog.title">
       <template v-if="conf.dialog.type === 'delete'">
         <el-alert
-          :title="$t('website.deleteSnapshotTip')"
+          :title="$t(conf.dialog.allowMissingRoot ? 'website.missingRootSnapshotTip' : 'website.deleteSnapshotTip')"
           type="warning"
           show-icon
           :closable="false"
@@ -1307,8 +1310,13 @@ loadServiceStatuses()
           </el-form-item>
           <el-form-item :label="$t('website.fileHandling')">
             <span v-if="conf.dialog.row.origin === 'oneinstack-script'">{{ $t('website.adoptedSiteKeepFiles') }}</span>
-            <el-checkbox v-else v-model="conf.dialog.deleteFiles">
+            <el-checkbox v-else v-model="conf.dialog.deleteFiles" :disabled="conf.dialog.allowMissingRoot">
               {{ $t('website.deleteFilesAfterSnapshot') }}
+            </el-checkbox>
+          </el-form-item>
+          <el-form-item v-if="conf.dialog.row.type !== 'proxy'">
+            <el-checkbox v-model="conf.dialog.allowMissingRoot" @change="conf.dialog.deleteFiles = false">
+              {{ $t('website.confirmMissingRoot') }}
             </el-checkbox>
           </el-form-item>
           <el-form-item :label="$t('website.confirmWebsiteName', { name: conf.dialog.row.name || '' })">
@@ -1798,6 +1806,16 @@ loadServiceStatuses()
 
 .delete-form {
   margin-top: 16px;
+
+  :deep(.el-checkbox) {
+    height: auto;
+    align-items: flex-start;
+  }
+
+  :deep(.el-checkbox__label) {
+    white-space: normal;
+    line-height: 1.5;
+  }
 
   :deep(.el-select) {
     --el-select-input-color: var(--text-primary);

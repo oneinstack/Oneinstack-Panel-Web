@@ -143,7 +143,7 @@ const createBackup = async () => {
 }
 
 const restoreBackup = async (backup: Record<string, any>) => {
-  if (!canRestoreWebsite.value) return
+  if (!canRestoreWebsite.value || backup.rootMissing) return
   try {
     const { value } = await ElMessageBox.prompt(
       t('website.backupDrawer.restorePrompt', { database: backup.databaseId ? t('website.backupDrawer.restoreDatabase') : '', name: backup.websiteName }),
@@ -269,14 +269,17 @@ onBeforeUnmount(() => {
     <el-tabs class="backup-tabs">
       <el-tab-pane :label="t('website.backupDrawer.backupFiles')">
         <custom-table v-loading="state.loading" :data="state.backups" :columns="backupColumns" :pagination="false" :empty-text="t('website.backupDrawer.noBackups')">
-          <template #source="{ row }">{{ sourceLabel(row.source) }}</template>
+          <template #source="{ row }">
+            {{ sourceLabel(row.source) }}
+            <el-tag v-if="row.rootMissing" type="warning">{{ t('website.missingRootSnapshotLabel') }}</el-tag>
+          </template>
           <template #databaseName="{ row }">{{ row.databaseName || t('website.backupDrawer.notIncluded') }}</template>
           <template #sizeBytes="{ row }">{{ formatBytes(row.sizeBytes) }}</template>
           <template #backupCreatedAt="{ row }">{{ formatTime(row.createdAt) }}</template>
           <template #backupAction="{ row }">
               <div class="table-row-actions">
                 <el-button v-if="canReadWebsite" type="primary" link :icon="Download" @click="downloadBackup(row)">{{ t('website.backupDrawer.download') }}</el-button>
-                <el-button v-if="canRestoreWebsite" type="primary" link :icon="RefreshLeft" @click="restoreBackup(row)">{{ t('website.backupDrawer.restore') }}</el-button>
+                <el-button v-if="canRestoreWebsite" :disabled="row.rootMissing" :title="row.rootMissing ? t('website.missingRootSnapshotTip') : ''" type="primary" link :icon="RefreshLeft" @click="restoreBackup(row)">{{ t('website.backupDrawer.restore') }}</el-button>
                 <el-button v-if="canDeleteWebsiteBackup" type="danger" link :icon="Delete" @click="deleteBackup(row)">{{ t('website.backupDrawer.delete') }}</el-button>
               </div>
           </template>
