@@ -1,4 +1,7 @@
 export default {
+  batchDeleteConfirm: '将永久删除所选 {count} 个账号及其会话，此操作无法撤销。是否继续？',
+  batchPartial: '已完成 {completed}/{total} 项，其余操作已停止，请核对列表后重试。',
+
   title: '账号权限中心',
   description: '管理面板用户、角色与高风险操作权限',
   eyebrow: 'Access Control',

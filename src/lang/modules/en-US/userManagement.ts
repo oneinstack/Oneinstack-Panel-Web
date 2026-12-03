@@ -1,4 +1,7 @@
 export default {
+  batchDeleteConfirm: 'Permanently delete the {count} selected accounts and their sessions? This cannot be undone.',
+  batchPartial: 'Completed {completed}/{total}; remaining operations stopped. Review the list before retrying.',
+
   title: 'Account permission center',
   description: 'Manage panel users, roles, and high-risk operation permissions',
   eyebrow: 'Access Control',

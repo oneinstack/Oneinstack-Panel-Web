@@ -472,6 +472,9 @@ onMounted(() => {
   window.addEventListener('pageshow', recoverInteractionState)
   void loadRuntimeStatus()
   void softwareTaskStore.loadActive().catch(() => undefined)
+  void Api.getCurrentUserAccess().then((response) => {
+    sconfig.setCurrentUserAccess(response.data)
+  }).catch(() => undefined)
   void Api.getAccessMatrix()
     .then((response) => {
       sconfig.setAccessMatrix(response?.data || {})

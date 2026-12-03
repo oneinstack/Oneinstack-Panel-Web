@@ -61,7 +61,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <component v-if="content" :is="content" v-bind="$attrs" />
+  <component v-if="content" :is="content" v-bind="$attrs" @cancel="emit('cancel')" />
   <component
     v-else
     :is="drawer ? CustomDrawer : 'section'"

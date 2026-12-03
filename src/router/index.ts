@@ -77,6 +77,18 @@ export const initRouter = () => {
       return next()
     }
     const authenticated = Boolean(sconfig.userInfo?.authenticated)
+    if (authenticated && !sconfig.userInfo?.mustChangePassword &&
+      (typeof sconfig.userInfo?.user?.isSuperAdmin !== 'boolean' || !sconfig.userInfo?.user?.id)) {
+      try {
+        const response = await Api.getCurrentUserAccess()
+        sconfig.setCurrentUserAccess(response.data)
+      } catch {
+        // HTTP authentication failures are handled centrally; do not grant
+        // permissions based on a username or a menu-only local snapshot.
+        ElMessage.error(t('common.requestFailed', '无法核对当前账号权限，请刷新后重试'))
+        return next(false)
+      }
+    }
     const mustChangePassword = Boolean(sconfig.userInfo?.mustChangePassword)
     if (!authenticated && !whiteList.includes(to.path)) return next('/login')
     if (authenticated && mustChangePassword && to.path !== '/first-login')

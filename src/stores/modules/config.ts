@@ -102,6 +102,14 @@ export const useConfigStore = defineStore("config", {
       this.userInfo = normalizeUserInfo(info);
     },
 
+    // Refresh identity only from /auth/me; a username-only persisted snapshot
+    // must never be treated as proof of an administrator's permissions.
+    setCurrentUserAccess(user: any) {
+      if (!user || !Number.isInteger(user.id) || !user.username) return;
+      if (typeof user.isSuperAdmin !== "boolean" || typeof user.isAdmin !== "boolean") return;
+      this.userInfo = { ...this.userInfo, user: { ...this.userInfo?.user, ...user } };
+    },
+
     setMenuAccess(menu: Record<string, boolean>) {
       this.menuAccess = menu || {};
     },

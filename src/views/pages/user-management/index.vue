@@ -64,6 +64,8 @@ const loading = reactive({
 })
 
 const currentUser = ref<any>(null)
+const selectedUsers = ref<AccessUser[]>([])
+const batchDeleting = ref(false)
 const roles = ref<ApiAccessRole[]>([])
 const permissions = ref<AccessPermission[]>([])
 const menus = ref<AccessMenuNode[]>([])
@@ -82,6 +84,7 @@ const userState = reactive({
   total: 0,
   list: [] as AccessUser[],
   columns: computed<ColumnItem[]>(() => [
+    { type: 'selection', width: 50, isShow: canAssignUserRole.value || canDeleteUser.value, selectable: (row: AccessUser) => !isCurrentLoginUser(row) },
     { prop: 'username', label: t('userManagement.account', 'Account'), minWidth: 160 },
     { prop: 'roles', label: t('userManagement.role', 'Role'), minWidth: 240 },
     { prop: 'scope', label: t('userManagement.scope', 'Permission scope'), minWidth: 140 },
@@ -120,9 +123,11 @@ const createUserDialog = reactive({
 const roleDialog = reactive({
   show: false,
   user: null as AccessUser | null,
+  users: [] as AccessUser[],
   roleCodes: [] as string[],
   open: (user: AccessUser) => {
     roleDialog.user = user
+    roleDialog.users = [user]
     roleDialog.roleCodes = (user.roles || []).map((item) => item.key || item.code || '').filter(Boolean)
     roleDialog.show = true
   }
@@ -507,6 +512,7 @@ const loadUsers = async () => {
   loading.users = true
   try {
     const response = await Api.getAccessUsers(userState.filters)
+    selectedUsers.value = []
     userState.list = response.data?.items || []
     userState.total = response.data?.total || 0
   } finally {
@@ -673,9 +679,9 @@ const submitRoleUpdate = async () => {
   if (!roleDialog.user) return
   loading.updateRoles = true
   try {
-    await Api.updateAccessUserRoles(roleDialog.user.id, {
-      roleCodes: roleDialog.roleCodes
-    })
+    for (const user of roleDialog.users) {
+      await Api.updateAccessUserRoles(user.id, { roleCodes: roleDialog.roleCodes })
+    }
     ElMessage.success(t('userManagement.roleUpdateSuccess', 'Roles updated'))
     roleDialog.show = false
     await loadUsers()
@@ -683,6 +689,36 @@ const submitRoleUpdate = async () => {
     // ElMessage.error(error?.message || t('userManagement.roleUpdateFailed', 'Failed to update roles'))
   } finally {
     loading.updateRoles = false
+    await loadUsers()
+  }
+}
+
+const openBatchRoleEditor = () => {
+  if (!canAssignUserRole.value || !selectedUsers.value.length) return
+  const users = selectedUsers.value.filter((user) => !isCurrentLoginUser(user))
+  if (!users.length) return
+  roleDialog.open(users[0])
+  roleDialog.users = [...users]
+}
+
+const deleteSelectedUsers = async () => {
+  if (!canDeleteUser.value || batchDeleting.value) return
+  const users = selectedUsers.value.filter((user) => !isCurrentLoginUser(user))
+  if (!users.length) return
+  await ElMessageBox.confirm(t('userManagement.batchDeleteConfirm', undefined, { count: users.length }), t('userManagement.deleteUser'), { type: 'warning', confirmButtonText: t('userManagement.confirmDelete'), cancelButtonText: t('common.cancel') })
+  batchDeleting.value = true
+  let completed = 0
+  try {
+    for (const user of users) {
+      // Existing API enforces current-user and last-super-admin protection.
+      await Api.deleteAccessUser(user.id)
+      completed++
+    }
+    ElMessage.success(t('userManagement.deleteSuccess'))
+  } finally {
+    if (completed < users.length) ElMessage.warning(t('userManagement.batchPartial', undefined, { completed, total: users.length }))
+    batchDeleting.value = false
+    await loadUsers()
   }
 }
 
@@ -879,6 +915,8 @@ onMounted(async () => {
             <search-input v-model:model-value="userState.keyword" :placeholder="$t('userManagement.searchPlaceholder')" @search="searchUsers" />
           </div>
           <div class="toolbar-right">
+            <el-button v-if="canAssignUserRole" :disabled="!selectedUsers.length || batchDeleting" @click="openBatchRoleEditor">{{ $t('userManagement.changeRole') }}</el-button>
+            <el-button v-if="canDeleteUser" type="danger" plain :disabled="!selectedUsers.length" :loading="batchDeleting" @click="deleteSelectedUsers">{{ $t('common.delete') }}</el-button>
             <el-button v-if="canReadUsers" @click="resetUsers">{{ $t('common.reset') }}</el-button>
             <el-button v-if="canCreateUser" type="primary" @click="createUserDialog.open()">{{ $t('userManagement.createUser') }}</el-button>
           </div>
@@ -895,6 +933,7 @@ onMounted(async () => {
           v-model:page-size="userState.filters.pageSize"
           :loading="loading.users"
           :columns="userState.columns"
+          @selection-change="selectedUsers = $event"
           :data="userState.list"
           :total="userState.total"
           :auto-pagination="false"
@@ -1088,7 +1127,7 @@ onMounted(async () => {
     >
       <div class="dialog-form">
         <el-alert
-          :title="$t('userManagement.currentAccount', { username: roleDialog.user?.username || '—' })"
+          :title="$t('userManagement.currentAccount', { username: roleDialog.users.map((user) => user.username).join(', ') || '—' })"
           type="info"
           :closable="false"
           show-icon
