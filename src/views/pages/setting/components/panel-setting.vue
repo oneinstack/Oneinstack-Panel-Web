@@ -104,6 +104,10 @@ async function savePanelTitle() {
     ElMessage.warning(t('setting.panel.inputAlias', 'Enter a panel alias'))
     return
   }
+  if (Array.from(title).length > 64) {
+    ElMessage.warning(t('setting.panel.invalidAlias', 'Panel alias must be 1–64 characters'))
+    return
+  }
   try {
     await ElMessageBox.confirm(
       t('setting.panel.aliasConfirm', `Change the panel alias to "${title}"?`, { title }),
@@ -132,6 +136,10 @@ async function savePanelUsername() {
   const username = getSettingValue('username')
   if (!username) {
     ElMessage.warning(t('setting.panel.inputAccount', 'Enter a panel account'))
+    return
+  }
+  if (!/^[A-Za-z0-9_-]{3,32}$/.test(username)) {
+    ElMessage.warning(t('setting.panel.invalidAccount', 'Use 3–32 letters, digits, underscores or hyphens. Usernames are case-sensitive.'))
     return
   }
   try {
@@ -390,6 +398,19 @@ const conf = reactive<Config>({
   ]
 })
 
+watchEffect(() => {
+  const permissions: Record<string, boolean> = {
+    title: canUpdatePanelAlias.value,
+    username: canUpdatePanelUsername.value,
+    password: canUpdatePanelPassword.value
+  }
+  conf.settingData.forEach(item => {
+    item.disabled = !permissions[item.prop]
+    const actions = Array.isArray(item.action) ? item.action : item.action ? [item.action] : []
+    actions.forEach(action => { action.disabled = !permissions[item.prop] || Boolean(action.loading) })
+  })
+})
+
 const panelEntry = reactive<PanelEntryState>({
   loading: false,
   saving: false,
@@ -519,8 +540,8 @@ const writeClipboardText = async (text: string) => {
 const savePanelEntry = async (rotatePanelEntry = false) => {
   if (!canUpdatePanelEntry.value) return
   const panelEntryPath = panelEntry.panelEntryPath.trim()
-  if (panelEntry.panelEntryEnabled && panelEntryPath && !/^\/[^/?#\s]+$/.test(panelEntryPath)) {
-    ElMessage.warning(t('setting.panel.invalidEntryPath', 'Secure entry path must be /<random-string>'))
+  if (!rotatePanelEntry && panelEntry.panelEntryEnabled && panelEntryPath && !/^\/[A-Za-z0-9]{10,20}$/.test(panelEntryPath)) {
+    ElMessage.warning(t('setting.panel.invalidEntryPath', 'Use / followed by 10–20 letters or digits. The path is case-sensitive.'))
     return
   }
   const targetEnabled = Boolean(panelEntry.panelEntryEnabled)
@@ -539,10 +560,11 @@ const savePanelEntry = async (rotatePanelEntry = false) => {
       panelEntryPath: requestPanelEntryPath,
       rotatePanelEntry
     })
-    applyPanelEntry(data)
+    const settings = data?.settings || data
+    applyPanelEntry(settings)
     ElMessage.success(rotatePanelEntry ? t('setting.panel.entryRotated', 'Secure entry rotated') : t('setting.panel.entrySaved', 'Secure entry configuration saved'))
-    const resolvedEntryPath = normalizePanelEntryPath(data?.panelEntryPath || requestPanelEntryPath)
-    const panelAccessURL = data?.panelAccessURL || data?.panelAccessUrl || (targetEnabled && resolvedEntryPath ? `${window.location.origin}${resolvedEntryPath}` : '')
+    const resolvedEntryPath = normalizePanelEntryPath(settings?.panelEntryPath || requestPanelEntryPath)
+    const panelAccessURL = settings?.panelAccessURL || settings?.panelAccessUrl || (targetEnabled && resolvedEntryPath ? `${window.location.origin}${resolvedEntryPath}` : '')
     sconfig.setPanelEntryAccess({
       enabled: targetEnabled,
       path: targetEnabled ? resolvedEntryPath : '',
@@ -659,7 +681,7 @@ onMounted(() => {
               :disabled="!canUpdatePanelEntry || !panelEntry.panelEntryEnabled"
               :placeholder="t('setting.panel.entryPlaceholder', 'Leave empty for backend generation, e.g. /AbCd123456')"
             />
-            <span class="panel-entry-form__hint">{{ t('setting.panel.entryFormatHint', 'Format is `/<slug>`. Leave empty to generate automatically. Rotating the entry ignores this value.') }}</span>
+            <span class="panel-entry-form__hint">{{ t('setting.panel.entryFormatHint', 'Use / followed by 10–20 letters or digits (case-sensitive). Reserved paths /v1, /health and /favicon.ico are not allowed. Leave empty to generate automatically. Rotation ignores this value.') }}</span>
           </div>
         </div>
       </div>

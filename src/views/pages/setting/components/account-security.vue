@@ -45,12 +45,15 @@ const status = reactive<SecurityStatus>({
 const sessions = ref<SessionItem[]>([])
 const sessionPage = ref(1)
 const sessionPageSize = ref(10)
-const setupVisible = ref(false)
+const dialogStep = ref<'setup' | 'disable' | 'regenerate' | 'recovery' | null>(null)
+const dialogVisible = computed({
+  get: () => dialogStep.value !== null,
+  set: value => { if (!value) dialogStep.value = null }
+})
 const setupLoading = ref(false)
 const setup = reactive({ secret: '', otpauthUri: '', password: '', code: '' })
-const recoveryVisible = ref(false)
 const recoveryCodes = ref<string[]>([])
-const verifyVisible = ref(false)
+const verifyLoading = ref(false)
 const verifyMode = ref<'disable' | 'regenerate'>('regenerate')
 const verifyForm = reactive({ password: '', code: '' })
 
@@ -130,7 +133,7 @@ const load = async (notify = false) => {
 }
 
 const openSetup = async () => {
-  if (!canSetupTotp.value) return
+  if (!canSetupTotp.value || setupLoading.value || status.totpEnabled) return
   setupLoading.value = true
   try {
     const { data } = await Api.setupTOTP()
@@ -141,7 +144,7 @@ const openSetup = async () => {
       code: ''
     })
     status.totpSetupPending = true
-    setupVisible.value = true
+    dialogStep.value = 'setup'
   } catch (error) {
     const message = error instanceof Error && error.message ? error.message : t('setting.accountSecurity.setupCreateFailed', 'Failed to create TOTP configuration')
     // ElMessage.error(message)
@@ -151,7 +154,7 @@ const openSetup = async () => {
 }
 
 const confirmSetup = async () => {
-  if (!canSetupTotp.value) return
+  if (!canSetupTotp.value || setupLoading.value || status.totpEnabled) return
   if (!setup.password || !setup.code) {
     ElMessage.warning(t('setting.accountSecurity.inputPasswordAndTotpCode', 'Enter current password and 6-digit TOTP code'))
     return
@@ -163,8 +166,11 @@ const confirmSetup = async () => {
       code: setup.code
     })
     recoveryCodes.value = data.recoveryCodes || []
-    setupVisible.value = false
-    recoveryVisible.value = true
+    status.totpEnabled = true
+    status.totpSetupPending = false
+    status.recoveryCodesRemaining = recoveryCodes.value.length
+    dialogStep.value = 'recovery'
+    Object.assign(setup, { secret: '', otpauthUri: '', password: '', code: '' })
     ElMessage.success(t('setting.accountSecurity.totpEnabledSuccess', 'TOTP authentication enabled'))
     await load()
   } catch (error) {
@@ -180,29 +186,36 @@ const openVerification = (mode: 'disable' | 'regenerate') => {
   verifyMode.value = mode
   verifyForm.password = ''
   verifyForm.code = ''
-  verifyVisible.value = true
+  dialogStep.value = mode
 }
 
 const submitVerification = async () => {
-  if (verifyMode.value === 'disable' ? !canDisableTotp.value : !canRegenerateRecoveryCodes.value) return
+  if (verifyLoading.value || (verifyMode.value === 'disable' ? !canDisableTotp.value : !canRegenerateRecoveryCodes.value)) return
   if (!verifyForm.password || !verifyForm.code) {
     ElMessage.warning(t('setting.accountSecurity.inputPasswordAndCode', 'Enter current password and TOTP code'))
     return
   }
-  if (verifyMode.value === 'disable') {
-    await Api.disableTOTP({ ...verifyForm })
-    verifyVisible.value = false
-    ElMessage.success(t('setting.accountSecurity.totpDisabledSuccess', 'TOTP authentication disabled. Sign in again.'))
-    sconfig.logout()
-    await System.router.replace('/login')
-    return
+  verifyLoading.value = true
+  try {
+    if (verifyMode.value === 'disable') {
+      await Api.disableTOTP({ ...verifyForm })
+      dialogStep.value = null
+      ElMessage.success(t('setting.accountSecurity.totpDisabledSuccess', 'TOTP authentication disabled. Sign in again.'))
+      sconfig.logout()
+      await System.router.replace('/login')
+      return
+    }
+    const { data } = await Api.regenerateRecoveryCodes({ ...verifyForm })
+    recoveryCodes.value = data.recoveryCodes || []
+    status.recoveryCodesRemaining = recoveryCodes.value.length
+    dialogStep.value = 'recovery'
+    ElMessage.success(t('setting.accountSecurity.recoveryRegenerated', 'Recovery codes regenerated. Other sessions have been signed out.'))
+    await load()
+  } finally {
+    verifyForm.password = ''
+    verifyForm.code = ''
+    verifyLoading.value = false
   }
-  const { data } = await Api.regenerateRecoveryCodes({ ...verifyForm })
-  recoveryCodes.value = data.recoveryCodes || []
-  verifyVisible.value = false
-  recoveryVisible.value = true
-  ElMessage.success(t('setting.accountSecurity.recoveryRegenerated', 'Recovery codes regenerated. Other sessions have been signed out.'))
-  await load()
 }
 
 const copyRecoveryCodes = async () => {
@@ -330,8 +343,19 @@ onMounted(() => load())
     </custom-table>
   </div>
 
-  <el-dialog v-model="setupVisible" :title="$t('setting.accountSecurity.enableTotpAuth')" width="520px">
-    <div class="setup-content">
+  <el-dialog
+    v-model="dialogVisible"
+    :title="dialogStep === 'setup' ? $t('setting.accountSecurity.enableTotpAuth')
+      : dialogStep === 'recovery' ? $t('setting.accountSecurity.saveRecoveryCodesNow')
+      : dialogStep === 'disable' ? $t('setting.accountSecurity.disableTotpAuth')
+      : $t('setting.accountSecurity.regenerateRecoveryCodes')"
+    width="520px"
+    append-to-body
+    :close-on-click-modal="false"
+    :close-on-press-escape="!setupLoading && !verifyLoading && dialogStep !== 'recovery'"
+    :show-close="!setupLoading && !verifyLoading && dialogStep !== 'recovery'"
+  >
+    <div v-if="dialogStep === 'setup'" class="setup-content">
       <qrcode-vue :value="setup.otpauthUri" :size="180" level="M" />
       <div class="setup-help">{{ $t('setting.accountSecurity.setupHelp') }}</div>
       <el-input :model-value="setup.secret" readonly>
@@ -340,53 +364,44 @@ onMounted(() => load())
       <el-input v-model="setup.password" type="password" show-password :placeholder="$t('setting.accountSecurity.currentPasswordPlaceholder')" />
       <el-input v-model="setup.code" maxlength="6" :placeholder="$t('setting.accountSecurity.totpCodePlaceholder')" />
     </div>
-    <template #footer>
-      <el-button @click="setupVisible = false">{{ $t('common.cancel') }}</el-button>
-      <el-button type="primary" :loading="setupLoading" :disabled="!canSetupTotp" @click="confirmSetup">{{ $t('setting.accountSecurity.verifyAndEnable') }}</el-button>
+    <template v-else-if="dialogStep === 'recovery'">
+      <el-alert
+        :title="$t('setting.accountSecurity.recoveryCodesOnlyShownOnce')"
+        type="warning"
+        :closable="false"
+        show-icon
+      />
+      <div class="recovery-codes">
+        <code v-for="code in recoveryCodes" :key="code">{{ code }}</code>
+      </div>
     </template>
-  </el-dialog>
-
-  <el-dialog
-    v-model="verifyVisible"
-    :title="verifyMode === 'disable' ? $t('setting.accountSecurity.disableTotpAuth') : $t('setting.accountSecurity.regenerateRecoveryCodes')"
-    width="460px"
-  >
-    <el-alert
-      :title="verifyMode === 'disable'
-        ? $t('setting.accountSecurity.disableWarning')
-        : $t('setting.accountSecurity.regenerateWarning')"
-      type="warning"
-      :closable="false"
-      style="margin-bottom: 18px"
-    />
-    <el-input v-model="verifyForm.password" type="password" show-password :placeholder="$t('setting.accountSecurity.currentPasswordPlaceholder')" />
-    <el-input
-      v-model="verifyForm.code"
-      maxlength="6"
-      :placeholder="$t('setting.accountSecurity.totpCodePlaceholder')"
-      style="margin-top: 14px"
-    />
-    <template #footer>
-      <el-button @click="verifyVisible = false">{{ $t('common.cancel') }}</el-button>
-      <el-button :type="verifyMode === 'disable' ? 'danger' : 'primary'" :disabled="verifyMode === 'disable' ? !canDisableTotp : !canRegenerateRecoveryCodes" @click="submitVerification">
-        {{ $t('common.confirm') }}
-      </el-button>
+    <template v-else>
+      <el-alert
+        :title="verifyMode === 'disable'
+          ? $t('setting.accountSecurity.disableWarning')
+          : $t('setting.accountSecurity.regenerateWarning')"
+        type="warning"
+        :closable="false"
+        style="margin-bottom: 18px"
+      />
+      <el-input v-model="verifyForm.password" type="password" show-password :placeholder="$t('setting.accountSecurity.currentPasswordPlaceholder')" />
+      <el-input v-model="verifyForm.code" maxlength="6" :placeholder="$t('setting.accountSecurity.totpCodePlaceholder')" style="margin-top: 14px" />
     </template>
-  </el-dialog>
-
-  <el-dialog v-model="recoveryVisible" :title="$t('setting.accountSecurity.saveRecoveryCodesNow')" width="520px">
-    <el-alert
-      :title="$t('setting.accountSecurity.recoveryCodesOnlyShownOnce')"
-      type="warning"
-      :closable="false"
-      show-icon
-    />
-    <div class="recovery-codes">
-      <code v-for="code in recoveryCodes" :key="code">{{ code }}</code>
-    </div>
     <template #footer>
-      <el-button @click="copyRecoveryCodes">{{ $t('setting.accountSecurity.copyAll') }}</el-button>
-      <el-button type="primary" @click="recoveryVisible = false">{{ $t('setting.accountSecurity.savedSafely') }}</el-button>
+      <template v-if="dialogStep === 'setup'">
+        <el-button :disabled="setupLoading" @click="dialogStep = null">{{ $t('common.cancel') }}</el-button>
+        <el-button type="primary" :loading="setupLoading" :disabled="!canSetupTotp || status.totpEnabled" @click="confirmSetup">{{ $t('setting.accountSecurity.verifyAndEnable') }}</el-button>
+      </template>
+      <template v-else-if="dialogStep === 'recovery'">
+        <el-button @click="copyRecoveryCodes">{{ $t('setting.accountSecurity.copyAll') }}</el-button>
+        <el-button type="primary" @click="dialogStep = null; recoveryCodes = []">{{ $t('setting.accountSecurity.savedSafely') }}</el-button>
+      </template>
+      <template v-else>
+        <el-button :disabled="verifyLoading" @click="dialogStep = null">{{ $t('common.cancel') }}</el-button>
+        <el-button :type="verifyMode === 'disable' ? 'danger' : 'primary'" :loading="verifyLoading" :disabled="verifyMode === 'disable' ? !canDisableTotp : !canRegenerateRecoveryCodes" @click="submitVerification">
+          {{ $t('common.confirm') }}
+        </el-button>
+      </template>
     </template>
   </el-dialog>
 </template>

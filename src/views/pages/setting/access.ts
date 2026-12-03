@@ -28,17 +28,20 @@ const toPanelButtonKey = (key: string) => {
 }
 
 /**
- * Panel-setting operations are resolved from the panel node's direct children.
- * Missing operation nodes intentionally remain allowed; only enabled=false denies access.
+ * Use the backend action matrix for permissions and the menu tree for visibility.
  */
 export const hasPanelSettingsButtonAccess = (key: string) => {
   const config = useConfigStore()
+  const actionKey = toPanelButtonKey(key).replace(/^button\./, '')
+  if (config.actionAccess?.[actionKey] === false) return false
   if (config.isAdministrator()) return true
+  if (config.actionAccess?.[actionKey] !== true) return false
 
   const parent = ['panelSettings', 'panel', 'panel-settings']
     .map(parentKey => findNode(config.menuTree as PanelSettingsAccessNode[], parentKey))
     .find(Boolean)
   const children = parent?.children
+  if (parent?.enabled === false) return false
   if (!Array.isArray(children) || children.length === 0) return true
 
   const button = children.find(node => node?.key === toPanelButtonKey(key))

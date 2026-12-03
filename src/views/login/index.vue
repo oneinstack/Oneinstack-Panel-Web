@@ -77,7 +77,19 @@ const goAfterLogin = async (routePath: string) => {
 const loginRules = computed<FormRules>(() => ({
   username: [{ required: true, message: i18n.t('login.usernameRequired'), trigger: 'blur' }],
   password: [{ required: true, message: i18n.t('login.passwordRequired'), trigger: 'blur' }],
-  totpCode: [{ required: true, message: i18n.t('login.totpRequired'), trigger: 'blur' }]
+  totpCode: [
+    { required: true, message: i18n.t('login.totpRequired'), trigger: 'blur' },
+    {
+      validator: (_rule, value, callback) => {
+        const code = String(value || '').trim()
+        const recoveryCode = code.replace(/-/g, '').toUpperCase()
+        callback(/^\d{6}$/.test(code) || /^[A-Z2-7]{10}$/.test(recoveryCode)
+          ? undefined
+          : new Error(i18n.t('login.totpInvalidFormat')))
+      },
+      trigger: 'blur'
+    }
+  ]
 }))
 
 const rememberedLoginCredentials = readRememberedLoginCredentials()
