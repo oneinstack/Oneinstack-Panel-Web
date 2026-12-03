@@ -282,7 +282,7 @@ export default {
   exists: '已存在',
   notCreated: '未创建',
   configPlaceholder: '请输入 Docker 配置 JSON，例如',
-  configSaveTip: '保存只写入 daemon.json，不会自动重启 Docker。需要生效时请点击“重启 Docker”并确认操作预览。',
+  configSaveTip: '保存前使用本机 dockerd 预检配置，需先安装 Docker。保存不会自动重启；请点击“重启 Docker”应用，重启失败时尝试恢复变更前配置。',
   registryCapabilityHint: 'Registry 配置管理和连通性测试不依赖 Docker CLI 或 daemon；只要当前账号有权限，即使 Docker 未安装也仍可使用。',
   dockerConfigCapabilityHint: 'Docker 配置读写不依赖 Docker CLI 或 daemon；保存配置后如需生效，仍可能需要稍后手动重启 Docker。',
   footer: {

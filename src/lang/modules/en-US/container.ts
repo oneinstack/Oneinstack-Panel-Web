@@ -288,7 +288,7 @@ export default {
   exists: 'Exists',
   notCreated: 'Not created',
   configPlaceholder: 'Enter Docker config JSON, for example',
-  configSaveTip: 'Saving only writes daemon.json and does not restart Docker automatically. To apply changes, click "Restart Docker" and confirm the operation preview.',
+  configSaveTip: 'Saving validates with the installed dockerd before writing daemon.json. Docker must be installed. Use "Restart Docker" to apply; a failed restart restores the previous configuration.',
   registryCapabilityHint: 'Registry configuration and connectivity testing do not depend on Docker CLI or the daemon. They remain available when permissions allow, even if Docker is not installed.',
   dockerConfigCapabilityHint: 'Docker config read/write does not depend on Docker CLI or the daemon. Saving changes may still require restarting Docker later to take effect.',
   footer: {

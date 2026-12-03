@@ -511,14 +511,16 @@ const rules = computed<FormRules>(() => ({
     {
       validator: (
         _rule: unknown,
-        value: string,
+        _value: string,
         callback: (error?: Error) => void,
       ) => {
         if (dialogType.value !== "container") {
           callback();
           return;
         }
-        if (typeof value === "string" && value.trim()) {
+        // Checkbox/select changes inside this form item can supply their own
+        // event value. Validate the image that will actually be submitted.
+        if (typeof form.image === "string" && form.image.trim()) {
           callback();
           return;
         }
@@ -4768,7 +4770,7 @@ onBeforeUnmount(() => {
           {{
             t(
               'container.configSaveTip',
-              'Saving only writes daemon.json and does not restart Docker automatically. To apply changes, click &quot;Restart Docker&quot; and confirm the operation preview.',
+              'Saving validates the configuration with the installed dockerd before writing daemon.json. Docker must be installed. It does not restart automatically; use Restart Docker to apply.',
             )
           }}
         </div>

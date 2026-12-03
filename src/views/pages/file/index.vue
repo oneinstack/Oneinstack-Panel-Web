@@ -85,10 +85,13 @@ const conf = reactive({
   },
   drawer: {
     visible: false,
+    loading: false,
     openType: 'create' as DrawerOpenType,
     type: 'file' as DrawerType,
     title: t('file.create', 'Create'),
     open: (openType: DrawerOpenType, type: DrawerType, row?: any) => {
+      if (conf.drawer.loading) return
+      conf.form.instance = null
       if (openType === 'create' ? !canCreateFile.value : !canModifyFile.value) return
       conf.drawer.openType = openType
       switch (openType) {
@@ -117,10 +120,14 @@ const conf = reactive({
       conf.drawer.visible = false
       conf.form.instance?.resetFields()
       conf.form.instance?.clearValidate()
+      conf.form.instance = null
     },
-    confirm: () => {
+    confirm: async () => {
       if (conf.drawer.openType === 'create' ? !canCreateFile.value : !canModifyFile.value) return
-      conf.form.instance?.validate(async (valid: boolean) => {
+      if (conf.drawer.loading || !conf.form.instance) return
+      conf.drawer.loading = true
+      try {
+        const valid = await conf.form.instance.validate().catch(() => false)
         if (!valid) return
         const currentTab = conf.tab.list.find((item) => item.active)
         const currentPath = currentTab?.path.join('/').replace(/\/\//g, '/')
@@ -150,7 +157,11 @@ const conf = reactive({
         currentTab?.instance?.refresh()
         ElMessage.success(data)
         conf.drawer.close()
-      })
+      } catch {
+        // The request layer displays the server error; keep the form for retry.
+      } finally {
+        conf.drawer.loading = false
+      }
     }
   },
   form: {
@@ -332,6 +343,11 @@ const conf = reactive({
     <custom-drawer
       :visible="conf.drawer.visible"
       :title="conf.drawer.title"
+      :loading="conf.drawer.loading"
+      :confirm-disabled="conf.drawer.loading || !conf.form.instance"
+      :close-disabled="conf.drawer.loading"
+      :close-on-click-modal="!conf.drawer.loading"
+      :close-on-press-escape="!conf.drawer.loading"
       :on-close="conf.drawer.close"
       :on-confirm="conf.drawer.confirm"
     >
