@@ -49,6 +49,8 @@ export default {
     disconnected: '未连接'
   },
   statusReadFailed: '读取终端安全状态失败',
+  accessDenied: '当前账号没有终端使用权限，请联系管理员检查授权。',
+  retryStatus: '重新读取状态',
   passwordPromptMessage: '终端将以 root 用户运行并拥有完整系统权限。请输入当前管理员密码完成二次认证。',
   passwordPromptTitle: '建立 Root 终端会话',
   adminPassword: '管理员密码',

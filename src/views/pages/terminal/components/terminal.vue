@@ -65,6 +65,17 @@
     </header>
 
     <el-alert
+      v-if="!canUseTerminal || statusReadFailed"
+      class="terminal-alert"
+      type="warning"
+      :closable="false"
+      show-icon
+      :title="canUseTerminal ? $t('terminal.statusReadFailed') : $t('terminal.accessDenied')"
+    >
+      <el-button v-if="canUseTerminal" plain @click="loadStatus()">{{ $t('terminal.retryStatus') }}</el-button>
+    </el-alert>
+
+    <el-alert
       v-if="status && (!status.enabled || !terminalAvailable)"
       class="terminal-alert"
       type="warning"
@@ -209,6 +220,7 @@ type ConnectionState = 'disconnected' | 'connecting' | 'connected' | 'closed'
 const terminalDiv = ref<HTMLElement>()
 const terminalShell = ref<HTMLElement>()
 const status = ref<TerminalStatus>()
+const statusReadFailed = ref(false)
 const connecting = ref(false)
 const connectionState = ref<ConnectionState>('disconnected')
 const terminalIdentity = ref('root@panel')
@@ -221,6 +233,7 @@ let socket: WebSocket | undefined
 let resizeObserver: ResizeObserver | undefined
 let statusTimer: number | undefined
 let connectionBannerLocalized = false
+let disposed = false
 
 const disableXtermTextareaSync = (instance: Terminal) => {
   // xterm keeps the style-writing routine on its internal core, not the public Terminal prototype.
@@ -358,8 +371,12 @@ const loadStatus = async (quiet = false) => {
   if (!canUseTerminal.value) return
   try {
     const { data } = await Api.getTerminalStatus()
+    if (disposed) return
     status.value = data
+    statusReadFailed.value = false
   } catch {
+    if (disposed) return
+    statusReadFailed.value = true
     if (!quiet) ElMessage.error(t('terminal.statusReadFailed', 'Failed to read terminal security status'))
   }
 }
@@ -481,12 +498,15 @@ const connectTerminal = async () => {
         inputValidator: value => Boolean(value) || t('terminal.passwordRequired', 'Enter password')
       }
     )
+    if (disposed) return
     const { data } = await Api.createTerminalTicket({ password })
+    if (disposed) return
     const apiBase = new URL(System.env.API || '/v1', window.location.origin)
     if (apiBase.origin !== window.location.origin) {
       throw new Error(t('terminal.sameOriginOnly', 'Terminal only allows same-origin connections'))
     }
     await initializeTerminal()
+    if (disposed) return
     const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
     const apiPath = apiBase.pathname.replace(/\/$/, '')
     const url = `${protocol}//${window.location.host}${apiPath}/ssh/open?ticket=${encodeURIComponent(data.ticket)}`
@@ -534,7 +554,7 @@ const disconnectTerminal = () => {
 const initializeTerminal = async () => {
   if (terminal) return
   await nextTick()
-  if (!terminalDiv.value) return
+  if (disposed || !terminalDiv.value) return
   terminal = new Terminal({
     cursorBlink: false,
     cursorStyle: 'bar',
@@ -607,6 +627,7 @@ watch(
 onMounted(async () => {
   document.addEventListener('fullscreenchange', handleFullscreenChange)
   await loadStatus()
+  if (disposed) return
   resetTerminalState()
   statusTimer = window.setInterval(() => {
     void loadStatus(true)
@@ -614,8 +635,15 @@ onMounted(async () => {
 })
 
 onBeforeUnmount(() => {
+  disposed = true
   document.removeEventListener('fullscreenchange', handleFullscreenChange)
   if (statusTimer !== undefined) window.clearInterval(statusTimer)
+  if (socket) {
+    socket.onopen = null
+    socket.onmessage = null
+    socket.onerror = null
+    socket.onclose = null
+  }
   socket?.close(1000, 'terminal page closed')
   destroyTerminal()
 })

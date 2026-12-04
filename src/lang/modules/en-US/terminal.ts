@@ -1,4 +1,6 @@
 export default {
+  accessDenied: 'This account has no terminal access. Ask an administrator to check its permissions.',
+  retryStatus: 'Reload status',
   title: 'Secure terminal',
   subtitle: 'Runs as an isolated low-privilege user. Command arguments are not written to audit logs.',
   rootEyebrow: 'ROOT WEB SHELL',
