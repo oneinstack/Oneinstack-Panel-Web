@@ -227,18 +227,20 @@ export const createOperationPreview = async (operation: string, payload: unknown
 
 export const executeOperationPreview = async (
   preview: OperationPreview,
-  options: { confirmPreview?: boolean; forceConfirm?: boolean; previewTitle?: string } = {},
+  options: { confirmPreview?: boolean; forceConfirm?: boolean; previewTitle?: string; isCurrent?: () => boolean } = {},
 ) => {
+  if (options.isCurrent && !options.isCurrent()) throw createOperationCancelledError()
   if (options.confirmPreview !== false) {
     await confirmOperationPreview(preview, options.forceConfirm, options.previewTitle)
   }
+  if (options.isCurrent && !options.isCurrent()) throw createOperationCancelledError()
   return Api.executeOperation(preview.previewId)
 }
 
 export const submitOperation = async <T = any>(
   operation: string,
   payload: unknown,
-  options: { confirmPreview?: boolean; forceConfirm?: boolean; previewTitle?: string } = {},
+  options: { confirmPreview?: boolean; forceConfirm?: boolean; previewTitle?: string; isCurrent?: () => boolean } = {},
 ) => {
   const preview = await createOperationPreview(operation, payload)
   return await executeOperationPreview(preview, options) as T

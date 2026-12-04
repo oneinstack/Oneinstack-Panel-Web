@@ -44,15 +44,24 @@ const expiresAt = ref<Date | string | undefined>()
 const statusLoading = ref(false)
 const settingsTask = reactive({ id: '', status: '', message: '', success: '' })
 let settingsTaskTimer: ReturnType<typeof setTimeout> | undefined
+let viewGeneration = 0
+let loadSequence = 0
+let configSequence = 0
+let logSequence = 0
+let disposed = false
+const viewIsCurrent = (generation: number, websiteId: number) =>
+  websiteId > 0 && !disposed && props.modelValue && generation === viewGeneration && websiteId === Number(props.website?.id || 0)
 const currentWebsite = computed(() => state.document?.website || props.website || {})
 const isAdopted = computed(() => props.website?.origin === 'oneinstack-script')
 const certificate = reactive({ show: false, website: {} as Record<string, any> })
 const t = i18n.t as any
-const canWrite = computed(() => props.canWrite === true && !isAdopted.value)
-const canToggle = computed(() => props.canToggle !== false)
+const operationBusy = computed(() => state.saving || state.config.saving || statusLoading.value ||
+  Boolean(settingsTask.id && ['queued', 'running', 'canceling'].includes(settingsTask.status)))
+const canWrite = computed(() => props.canWrite === true && !isAdopted.value && !operationBusy.value)
+const canToggle = computed(() => props.canToggle !== false && !operationBusy.value)
 const canManageSsl = computed(() => props.canSsl !== false)
 const canReadConfig = computed(() => props.canConfigRead !== false)
-const canWriteConfig = computed(() => props.canWrite === true && props.canConfigWrite !== false)
+const canWriteConfig = computed(() => props.canWrite === true && props.canConfigWrite !== false && !operationBusy.value)
 
 const menus = computed(() => [
   { key: 'domain', label: t('website.settingsDrawer.menus.domain') },
@@ -124,10 +133,13 @@ const hydrateDocument = (data: any) => {
 
 const load = async () => {
   const websiteId = Number(props.website?.id || 0)
-  if (!websiteId) return
+  if (!websiteId || !props.modelValue) return
+  const generation = viewGeneration
+  const sequence = ++loadSequence
   state.loading = true
   try {
     const { data } = await Api.getWebsiteSettings(websiteId)
+    if (!viewIsCurrent(generation, websiteId) || sequence !== loadSequence) return
     hydrateDocument(data)
     state.settings = JSON.parse(JSON.stringify(data.settings || {}))
     state.settings.bindings ||= []
@@ -135,43 +147,60 @@ const load = async () => {
     state.settings.proxy_rules ||= []
     domainLines.value = String(data.website?.domain || '').split(',').join('\n')
     expiresAt.value = data.website?.expires_at ? new Date(data.website.expires_at) : undefined
-  } finally { state.loading = false }
+  } finally { if (viewIsCurrent(generation, websiteId) && sequence === loadSequence) state.loading = false }
 }
 
 const pollSettingsTask = async () => {
-  if (!settingsTask.id) return
+  const taskId = settingsTask.id
+  const websiteId = Number(props.website?.id || 0)
+  const generation = viewGeneration
+  if (!taskId || !viewIsCurrent(generation, websiteId)) return
   try {
-    const { data: task } = await Api.getWebsiteTask(settingsTask.id)
+    const { data: task } = await Api.getWebsiteTask(taskId)
+    if (!viewIsCurrent(generation, websiteId) || taskId !== settingsTask.id) return
     settingsTask.status = task.status
     settingsTask.message = task.errorMessage || task.message || ''
     if (task.status === 'succeeded') {
-      void load().then(() => emit('changed'))
-      ElMessage.success(settingsTask.success)
+      await load()
+      if (viewIsCurrent(generation, websiteId)) {
+        emit('changed')
+        ElMessage.success(settingsTask.success)
+      }
       return
     }
     if (['failed', 'canceled', 'interrupted'].includes(task.status)) return
     settingsTaskTimer = setTimeout(() => void pollSettingsTask(), 2000)
   } catch (error: any) {
+    if (!viewIsCurrent(generation, websiteId) || taskId !== settingsTask.id) return
     settingsTask.message = error?.message || String(error)
     settingsTask.status = 'unknown'
   }
 }
 
-onUnmounted(() => { if (settingsTaskTimer) clearTimeout(settingsTaskTimer) })
+onUnmounted(() => {
+  disposed = true
+  viewGeneration++
+  if (settingsTaskTimer) clearTimeout(settingsTaskTimer)
+})
 
-watch(() => props.website?.id, () => {
+watch([() => props.modelValue, () => props.website?.id], ([value]) => {
+  viewGeneration++
   if (settingsTaskTimer) clearTimeout(settingsTaskTimer)
   Object.assign(settingsTask, { id: '', status: '', message: '', success: '' })
-})
-
-watch(() => props.modelValue, (value) => {
-  if (!value) return
   state.document = null
-  state.config.loaded = false
-  state.config.error = ''
+  state.settings = { bindings: [], redirects: [], proxy_rules: [] }
+  state.loading = false
+  state.saving = false
+  statusLoading.value = false
+  Object.assign(state.config, { loading: false, saving: false, loaded: false, content: '', revision: '', path: '', error: '' })
+  Object.assign(state.logs, { loading: false, content: '', path: '' })
+  domainLines.value = ''
+  expiresAt.value = undefined
+  certificate.show = false
+  if (!value) return
   selectMenu(isAdopted.value && canReadConfig.value ? 'config' : 'domain')
   void load()
-})
+}, { flush: 'sync' })
 
 const selectMenu = (key: string) => {
   activeMenu.value = key
@@ -179,15 +208,17 @@ const selectMenu = (key: string) => {
   if (key === 'logs') void loadLog()
 }
 const saveSettings = async (success = i18n.t('website.notifications.settingsPublished')) => {
-  if (!canWrite.value) return
-  const websiteId = Number(currentWebsite.value.id || 0)
-  if (!websiteId) return
+  if (!canWrite.value || state.saving || state.loading) return
+  const websiteId = Number(props.website?.id || 0)
+  const generation = viewGeneration
+  if (!viewIsCurrent(generation, websiteId)) return
   state.saving = true
   try {
     const response = await submitOperation('website.settings.update', {
       websiteId,
       settings: cloneSettingsPayload()
-    })
+    }, { forceConfirm: true, isCurrent: () => viewIsCurrent(generation, websiteId) })
+    if (!viewIsCurrent(generation, websiteId)) return
     const taskId = String(response?.data?.taskId || '')
     if (!taskId) { ElMessage.error(t('website.notifications.settingsTaskMissing')); return }
     if (settingsTaskTimer) clearTimeout(settingsTaskTimer)
@@ -197,78 +228,102 @@ const saveSettings = async (success = i18n.t('website.notifications.settingsPubl
   } catch (error: any) {
     if (isOperationCancelled(error)) return
     // ElMessage.error(error?.message || i18n.t('common.operationFailed'))
-  } finally { state.saving = false }
+  } finally { if (viewIsCurrent(generation, websiteId)) state.saving = false }
 }
 const saveWebsiteProfile = async (domainOnly = false) => {
-  if (!canWrite.value) return
+  if (!canWrite.value || state.saving || state.loading) return
+  const websiteId = Number(props.website?.id || 0)
+  const generation = viewGeneration
+  if (!viewIsCurrent(generation, websiteId)) return
   const domains = domainLines.value.split(/[,\n\r]+/).map((item) => item.trim()).filter(Boolean)
   if (!domains.length) { ElMessage.warning(i18n.t('website.notifications.domainRequired')); return }
   state.saving = true
   try {
     await submitOperation('website.update', buildWebsiteProfilePayload({
       domain: domains.join(',')
-    }))
+    }), { isCurrent: () => viewIsCurrent(generation, websiteId) })
+    if (!viewIsCurrent(generation, websiteId)) return
     ElMessage.success(i18n.t(domainOnly ? 'website.notifications.domainUpdated' : 'website.notifications.profileUpdated'))
     await load()
-    emit('changed')
+    if (viewIsCurrent(generation, websiteId)) emit('changed')
   } catch (error: any) {
     if (isOperationCancelled(error)) return
     // ElMessage.error(error?.message || i18n.t('common.operationFailed'))
-  } finally { state.saving = false }
+  } finally { if (viewIsCurrent(generation, websiteId)) state.saving = false }
 }
 const toggleStatus = async (enabled: boolean) => {
-  if (!canToggle.value) return
+  if (!canToggle.value || statusLoading.value || state.loading) return
+  const websiteId = Number(props.website?.id || 0)
+  const generation = viewGeneration
+  if (!viewIsCurrent(generation, websiteId)) return
   statusLoading.value = true
   try {
     await submitOperation('website.toggle', {
-      id: Number(currentWebsite.value.id),
+      id: websiteId,
       enabled
-    })
+    }, { isCurrent: () => viewIsCurrent(generation, websiteId) })
+    if (!viewIsCurrent(generation, websiteId)) return
     ElMessage.success(i18n.t(enabled ? 'website.notifications.enabled' : 'website.notifications.disabled'))
     await load()
-    emit('changed')
+    if (viewIsCurrent(generation, websiteId)) emit('changed')
   } catch (error: any) {
     if (isOperationCancelled(error)) return
     // ElMessage.error(error?.message || i18n.t('common.operationFailed'))
-  } finally { statusLoading.value = false }
+  } finally { if (viewIsCurrent(generation, websiteId)) statusLoading.value = false }
 }
 const loadConfig = async () => {
   if (!canReadConfig.value) return
+  const websiteId = Number(props.website?.id || 0)
+  const generation = viewGeneration
+  const sequence = ++configSequence
+  if (!viewIsCurrent(generation, websiteId)) return
   state.config.loading = true
   state.config.error = ''
   try {
-    const { data } = await Api.getWebsiteManagedConfig(Number(currentWebsite.value.id))
+    const { data } = await Api.getWebsiteManagedConfig(websiteId)
+    if (!viewIsCurrent(generation, websiteId) || sequence !== configSequence) return
     Object.assign(state.config, { content: data.content || '', revision: data.revision || '', path: data.path || '', loaded: true })
   } catch (error: any) {
+    if (!viewIsCurrent(generation, websiteId) || sequence !== configSequence) return
     state.config.loaded = false
     const response = error?.response?.data
     state.config.error = response?.error?.detail || response?.message || error?.message || i18n.t('website.notifications.configLoadFailed')
-  } finally { state.config.loading = false }
+  } finally { if (viewIsCurrent(generation, websiteId) && sequence === configSequence) state.config.loading = false }
 }
 const saveConfig = async () => {
-  if (!canWriteConfig.value) return
+  if (!canWriteConfig.value || !state.config.loaded || state.config.loading || state.config.saving) return
+  const websiteId = Number(props.website?.id || 0)
+  const generation = viewGeneration
+  if (!viewIsCurrent(generation, websiteId)) return
   state.config.saving = true
   try {
     await submitOperation('website.config.update', {
-      websiteId: Number(currentWebsite.value.id),
+      websiteId,
       content: state.config.content,
       revision: state.config.revision
-    })
+    }, { isCurrent: () => viewIsCurrent(generation, websiteId) })
+    if (!viewIsCurrent(generation, websiteId)) return
     await loadConfig()
+    if (!viewIsCurrent(generation, websiteId)) return
     ElMessage.success(i18n.t('website.notifications.configReloaded'))
     emit('changed')
   } catch (error: any) {
     if (isOperationCancelled(error)) return
     // ElMessage.error(error?.message || i18n.t('common.operationFailed'))
-  } finally { state.config.saving = false }
+  } finally { if (viewIsCurrent(generation, websiteId)) state.config.saving = false }
 }
 const loadLog = async () => {
+  const websiteId = Number(props.website?.id || 0)
+  const generation = viewGeneration
+  const sequence = ++logSequence
+  if (!viewIsCurrent(generation, websiteId)) return
   state.logs.loading = true
   try {
-    const { data } = await Api.getWebsiteLog(Number(currentWebsite.value.id), { type: state.logs.type, lines: state.logs.lines })
+    const { data } = await Api.getWebsiteLog(websiteId, { type: state.logs.type, lines: state.logs.lines })
+    if (!viewIsCurrent(generation, websiteId) || sequence !== logSequence) return
     state.logs.content = data.content || ''
     state.logs.path = data.path || ''
-  } finally { state.logs.loading = false }
+  } finally { if (viewIsCurrent(generation, websiteId) && sequence === logSequence) state.logs.loading = false }
 }
 const addBinding = () => { if (canWrite.value) state.settings.bindings.push({ path: '', directory: '', enabled: true }) }
 const addRedirect = () => { if (canWrite.value) state.settings.redirects.push({ source: '', target: '', status: 301, enabled: true }) }

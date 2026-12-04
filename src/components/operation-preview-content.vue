@@ -832,6 +832,9 @@ const rollbackStrategy = computed(() => {
 }
 
 :global(.operation-preview-message-box) {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100dvh - 32px);
   width: 720px;
   max-width: calc(100vw - 32px);
   padding: 0;
@@ -854,6 +857,8 @@ const rollbackStrategy = computed(() => {
 }
 
 :global(.operation-preview-message-box .el-message-box__content) {
+  min-height: 0;
+  overflow-y: auto;
   padding: 0 24px 6px;
 }
 
@@ -862,6 +867,7 @@ const rollbackStrategy = computed(() => {
 }
 
 :global(.operation-preview-message-box .el-message-box__btns) {
+  flex-shrink: 0;
   margin-top: 16px;
   padding: 16px 24px 20px;
   border-top: 1px solid var(--border-subtle);

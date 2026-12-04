@@ -909,6 +909,7 @@ const conf = reactive({
     confirmName: '',
     databaseId: 0,
     deleteFiles: false,
+    deleteBackups: false,
     allowMissingRoot: false,
     databases: [] as any[],
     open: (type: 'delete', row?: any) => {
@@ -918,6 +919,7 @@ const conf = reactive({
       conf.dialog.confirmName = ''
       conf.dialog.databaseId = 0
       conf.dialog.deleteFiles = false
+      conf.dialog.deleteBackups = false
       conf.dialog.allowMissingRoot = false
       switch (type) {
         case 'delete':
@@ -952,6 +954,7 @@ const conf = reactive({
           confirmName: conf.dialog.confirmName,
           databaseId: conf.dialog.databaseId || undefined,
           deleteFiles: conf.dialog.allowMissingRoot ? false : conf.dialog.deleteFiles,
+          deleteBackups: conf.dialog.deleteBackups,
           allowMissingRoot: conf.dialog.allowMissingRoot
         })
         const { taskId, approvalId, status } = extractWebsiteOperationMeta(response)
@@ -1345,6 +1348,17 @@ loadServiceStatuses()
             <el-checkbox v-else v-model="conf.dialog.deleteFiles" :disabled="conf.dialog.allowMissingRoot">
               {{ $t('website.deleteFilesAfterSnapshot') }}
             </el-checkbox>
+          </el-form-item>
+          <el-alert
+            v-if="!conf.dialog.deleteFiles"
+            :title="$t('website.retainedFilesWarning', { path: conf.dialog.row.root_dir || conf.dialog.row.dir || '' })"
+            type="info" :closable="false" show-icon
+          />
+          <el-form-item :label="$t('website.backupHandling')">
+            <el-checkbox v-model="conf.dialog.deleteBackups">
+              {{ $t('website.deleteOldBackups') }}
+            </el-checkbox>
+            <p>{{ $t('website.preDeleteBackupKept') }}</p>
           </el-form-item>
           <el-form-item v-if="conf.dialog.row.type !== 'proxy'">
             <el-checkbox v-model="conf.dialog.allowMissingRoot" @change="conf.dialog.deleteFiles = false">
