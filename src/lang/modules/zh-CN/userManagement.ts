@@ -1,4 +1,7 @@
 export default {
+  resetSearch: "重置筛选",
+  batchSelectionHint: "已选 {count} 个账号；当前登录账号不能参与批量操作",
+
   batchDeleteConfirm: '将永久删除所选 {count} 个账号及其会话，此操作无法撤销。是否继续？',
   batchPartial: '已完成 {completed}/{total} 项，其余操作已停止，请核对列表后重试。',
 

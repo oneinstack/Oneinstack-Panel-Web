@@ -68,6 +68,7 @@ export default {
   cancelRunConfirm: 'Terminate this running task? The system sends TERM first and may force-stop the process group if needed.',
   cancelSubmitted: 'Cancel request submitted',
   editor: {
+    cycleRangeInvalid: 'Invalid schedule: hours must be 0–23 and minutes 0–59; intervals must be positive integers within their allowed range.',
     addTitle: 'Add scheduled task',
     editTitle: 'Edit scheduled task',
     confirm: 'Confirm',

@@ -75,7 +75,15 @@
           :required="parameter.required"
         >
           <el-select
-            v-if="parameter.type === 'select'"
+            v-if="ruleForm.template_id === 'database-backup' && parameter.name === 'libraryId'"
+            :loading="backupLibrariesLoading"
+            v-model="ruleForm.template_params[parameter.name]"
+            style="width: 100%"
+          >
+            <el-option v-for="library in backupLibraries" :key="library.id" :label="`${library.name} (#${library.id})`" :value="String(library.id)" />
+          </el-select>
+          <el-select
+            v-else-if="parameter.type === 'select'"
             v-model="ruleForm.template_params[parameter.name]"
             style="width: 100%"
             :placeholder="parameter.placeholder || (i18n.t as any)('task.editor.selectParameter', { name: parameter.label })"
@@ -139,7 +147,7 @@
         <span class="tip-text">{{ i18n.t('task.editor.failureNotifyTip') }}</span>
       </el-form-item>
 
-      <el-form-item :label="i18n.t('task.editor.schedule')" required>
+      <el-form-item :label="i18n.t('task.editor.schedule')" required :error="hasInvalidSchedule ? i18n.t('task.editor.cycleRangeInvalid') : ''">
         <div class="schedule-editor">
           <div v-for="(cycle, index) in ruleForm.cycles" :key="index" class="cycle-row">
             <el-select
@@ -170,16 +178,14 @@
                   <el-input-number
                     controls-position="right"
                     v-model="cycle.monthTimes[0].hour"
-                    :min="0"
-                    :max="23"
+                    :aria-label="i18n.t('task.editor.hourUnit') + ' (0-23)'"
                     :placeholder="i18n.t('task.editor.inputPlaceholder')"
                   />
                   <span class="inline-unit">{{ i18n.t('task.editor.hourUnit') }}</span>
                   <el-input-number
                     controls-position="right"
                     v-model="cycle.monthTimes[0].minute"
-                    :min="0"
-                    :max="59"
+                    :aria-label="i18n.t('task.editor.minuteUnit') + ' (0-59)'"
                     :placeholder="i18n.t('task.editor.inputPlaceholder')"
                   />
                   <span class="inline-unit">{{ i18n.t('task.editor.minuteUnit') }}</span>
@@ -194,16 +200,14 @@
                   <el-input-number
                     controls-position="right"
                     v-model="cycle.weekTimes[0].hour"
-                    :min="0"
-                    :max="23"
+                    :aria-label="i18n.t('task.editor.hourUnit') + ' (0-23)'"
                     :placeholder="i18n.t('task.editor.inputPlaceholder')"
                   />
                   <span class="inline-unit">{{ i18n.t('task.editor.hourUnit') }}</span>
                   <el-input-number
                     controls-position="right"
                     v-model="cycle.weekTimes[0].minute"
-                    :min="0"
-                    :max="59"
+                    :aria-label="i18n.t('task.editor.minuteUnit') + ' (0-59)'"
                     :placeholder="i18n.t('task.editor.inputPlaceholder')"
                   />
                   <span class="inline-unit">{{ i18n.t('task.editor.minuteUnit') }}</span>
@@ -215,16 +219,14 @@
                   <el-input-number
                     controls-position="right"
                     v-model="cycle.dayHour"
-                    :min="0"
-                    :max="23"
+                    :aria-label="i18n.t('task.editor.hourUnit') + ' (0-23)'"
                     :placeholder="i18n.t('task.editor.inputPlaceholder')"
                   />
                   <span class="inline-unit">{{ i18n.t('task.editor.hourUnit') }}</span>
                   <el-input-number
                     controls-position="right"
                     v-model="cycle.dayMinute"
-                    :min="0"
-                    :max="59"
+                    :aria-label="i18n.t('task.editor.minuteUnit') + ' (0-59)'"
                     :placeholder="i18n.t('task.editor.inputPlaceholder')"
                   />
                   <span class="inline-unit">{{ i18n.t('task.editor.minuteUnit') }}</span>
@@ -237,8 +239,7 @@
                   <el-input-number
                     controls-position="right"
                     v-model="cycle.hourMinute"
-                    :min="0"
-                    :max="59"
+                    :aria-label="i18n.t('task.editor.minuteUnit') + ' (0-59)'"
                     :placeholder="i18n.t('task.editor.inputPlaceholder')"
                   />
                   <span class="inline-unit">{{ i18n.t('task.editor.minuteUnit') }}</span>
@@ -258,16 +259,14 @@
                   <el-input-number
                     controls-position="right"
                     v-model="cycle.dayHour"
-                    :min="0"
-                    :max="23"
+                    :aria-label="i18n.t('task.editor.hourUnit') + ' (0-23)'"
                     :placeholder="i18n.t('task.editor.inputPlaceholder')"
                   />
                   <span class="inline-unit">{{ i18n.t('task.editor.hourUnit') }}</span>
                   <el-input-number
                     controls-position="right"
                     v-model="cycle.dayMinute"
-                    :min="0"
-                    :max="59"
+                    :aria-label="i18n.t('task.editor.minuteUnit') + ' (0-59)'"
                     :placeholder="i18n.t('task.editor.inputPlaceholder')"
                   />
                   <span class="inline-unit">{{ i18n.t('task.editor.minuteUnit') }}</span>
@@ -287,8 +286,7 @@
                   <el-input-number
                     controls-position="right"
                     v-model="cycle.hourMinute"
-                    :min="0"
-                    :max="59"
+                    :aria-label="i18n.t('task.editor.minuteUnit') + ' (0-59)'"
                     :placeholder="i18n.t('task.editor.inputPlaceholder')"
                   />
                   <span class="inline-unit">{{ i18n.t('task.editor.minuteUnit') }}</span>
@@ -368,6 +366,9 @@ interface TaskTemplate {
 }
 
 const templates = ref<TaskTemplate[]>([])
+const backupLibraries = ref<{id: number; name: string}[]>([])
+const backupLibrariesLoading = ref(false)
+let backupLibraryRequestSequence = 0
 type CycleType = 'month' | 'week' | 'day' | 'hour' | 'n_day' | 'n_hour' | 'n_minute'
 
 interface CycleTimeEntry {
@@ -482,6 +483,21 @@ watch(() => ruleForm.template_id, () => {
   })
 })
 
+watch([() => ruleForm.template_id, () => props.modelValue], async ([id, visible]) => {
+  const sequence = ++backupLibraryRequestSequence
+  if (id !== 'database-backup' || !visible) return
+  backupLibrariesLoading.value = true
+  backupLibraries.value = []
+  try {
+    const { data } = await Api.getDatabaseList({ type: 'mysql', page: 1, pageSize: 1000 })
+    if (sequence === backupLibraryRequestSequence) backupLibraries.value = data?.data || []
+  } catch {
+    // The API layer displays the failure; keep unavailable choices empty.
+  } finally {
+    if (sequence === backupLibraryRequestSequence) backupLibrariesLoading.value = false
+  }
+})
+
 const loadTemplates = async () => {
   const { data } = await Api.getPlanTaskTemplates()
   templates.value = data || []
@@ -526,12 +542,34 @@ const handleClose = () => {
   emit('update:modelValue', false)
 }
 
+const hasInvalidSchedule = computed(() => {
+  const validInteger = (value: unknown, min: number, max: number) =>
+    typeof value === 'number' && Number.isInteger(value) && value >= min && value <= max
+  return ruleForm.cycles.some((cycle) => {
+    switch (cycle.type) {
+      case 'day': return !validInteger(cycle.dayHour, 0, 23) || !validInteger(cycle.dayMinute, 0, 59)
+      case 'week': return !validInteger(cycle.weekTimes[0]?.day, 0, 6) || !validInteger(cycle.weekTimes[0]?.hour, 0, 23) || !validInteger(cycle.weekTimes[0]?.minute, 0, 59)
+      case 'month': return !validInteger(cycle.monthTimes[0]?.day, 1, 31) || !validInteger(cycle.monthTimes[0]?.hour, 0, 23) || !validInteger(cycle.monthTimes[0]?.minute, 0, 59)
+      case 'hour': return !validInteger(cycle.hourMinute, 0, 59)
+      case 'n_day': return !validInteger(cycle.n_day, 1, Number.MAX_SAFE_INTEGER) || !validInteger(cycle.dayHour, 0, 23) || !validInteger(cycle.dayMinute, 0, 59)
+      case 'n_hour': return !validInteger(cycle.n_hour, 1, Number.MAX_SAFE_INTEGER) || !validInteger(cycle.hourMinute, 0, 59)
+      case 'n_minute': return !validInteger(cycle.n_minute, 1, Number.MAX_SAFE_INTEGER)
+      default: return true
+    }
+  })
+})
+
 const handleSubmit = async () => {
   if (!canSubmit.value || !ruleFormRef.value) return
 
   // 手动验证执行周期
   if (!ruleForm.cycles || ruleForm.cycles.length === 0) {
     ElMessage.error(i18n.t('task.editor.cycleRequired'))
+    return
+  }
+  const invalidCycle = hasInvalidSchedule.value
+  if (invalidCycle) {
+    ElMessage.error(i18n.t('task.editor.cycleRangeInvalid'))
     return
   }
   if (ruleForm.task_type === 'template') {

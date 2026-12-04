@@ -31,7 +31,7 @@ export default {
   panel: {
     title: 'Panel settings',
     alias: 'Panel alias',
-    aliasTip: 'Page title: 1–64 characters after trimming surrounding whitespace',
+    aliasTip: 'Plain-text page title: 1–64 characters. HTML tags are removed.',
     invalidAlias: 'Panel alias must be 1–64 characters after trimming whitespace',
     account: 'Panel account',
     accountTip: '3–32 letters, digits, underscores or hyphens. Usernames are case-sensitive.',

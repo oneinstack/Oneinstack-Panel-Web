@@ -31,7 +31,7 @@ export default {
   panel: {
     title: '面板设置',
     alias: '面板别名',
-    aliasTip: '用于网页标题，去除首尾空白后为 1–64 个字符',
+    aliasTip: '仅支持纯文本，HTML 标签会被移除；去除首尾空白后为 1–64 个字符',
     invalidAlias: '面板别名去除首尾空白后须为 1–64 个字符',
     account: '面板账号',
     accountTip: '3–32 位字母、数字、下划线或连字符；账号区分大小写',

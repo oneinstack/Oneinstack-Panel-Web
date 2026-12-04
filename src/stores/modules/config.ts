@@ -1,6 +1,7 @@
 import { defineStore } from "pinia";
 import piniaPersistConfig from "../helper/persist";
 import System from "@/utils/System";
+import { plainPanelTitle } from "@/utils/panel-title";
 import { SESSION_LOGOUT_EVENT } from "@/utils/session";
 
 interface PanelEntryAccess {
@@ -194,7 +195,7 @@ export const useConfigStore = defineStore("config", {
     },
 
     setPanelTitle(title?: string | null) {
-      this.panelTitle = String(title || "").trim();
+      this.panelTitle = plainPanelTitle(title);
     },
 
     /** 清理当前会话状态并按需返回登录页。 */

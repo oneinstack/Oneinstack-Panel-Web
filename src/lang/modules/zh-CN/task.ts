@@ -68,6 +68,7 @@ export default {
   cancelRunConfirm: '确定终止这次正在运行的任务吗？系统会先发送 TERM，必要时再强制结束进程组。',
   cancelSubmitted: '已提交取消请求',
   editor: {
+    cycleRangeInvalid: '调度参数无效：小时为 0–23，分钟为 0–59；间隔必须为范围内的正整数。',
     addTitle: '添加计划任务',
     editTitle: '修改计划任务',
     confirm: '确定',

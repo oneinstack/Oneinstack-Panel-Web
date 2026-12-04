@@ -234,6 +234,8 @@ const currentNav = computed(() => {
 const activeMenuIndex = computed(() => currentNav.value?.path || '')
 const navigationMenuRef = ref<MenuInstance>()
 let pendingNavigationPath = ''
+let navigationGeneration = 0
+let navigationDisposed = false
 const NAVIGATION_TIMEOUT = Symbol('navigation-timeout')
 const NAVIGATION_TIMEOUT_MS = 5_000
 const isNavItemActive = (item: NavItem): boolean =>
@@ -264,6 +266,8 @@ const activeGroupIndexes = computed(() =>
 const navigateNavItem = async (item: NavItem) => {
   if (item.path && route.path !== item.path && pendingNavigationPath !== item.path) {
     const currentPath = route.path
+    const currentFullPath = route.fullPath
+    const generation = ++navigationGeneration
     pendingNavigationPath = item.path
     let timer: number | undefined
     try {
@@ -274,12 +278,14 @@ const navigateNavItem = async (item: NavItem) => {
         })
       ])
       if (navigationResult === NAVIGATION_TIMEOUT) {
+        if (navigationDisposed || generation !== navigationGeneration || route.fullPath !== currentFullPath) return
         if (pendingNavigationPath === item.path && reloadOnceForNavigationStall(item.path)) return
         ElMessage.error(translateWithFallback('layout.menu.navigationFailed', 'Unable to open this page'))
       } else if (isNavigationFailure(navigationResult)) {
         console.warn(`[navigation] Navigation was not completed for ${item.path}`, navigationResult)
       }
     } catch (error) {
+      if (navigationDisposed || generation !== navigationGeneration || route.fullPath !== currentFullPath) return
       if (isDynamicImportError(error)) {
         if (!reloadOnceForChunkFailure(item.path)) {
           console.error(`[navigation] Failed to load route ${item.path}`, error)
@@ -486,6 +492,8 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  navigationDisposed = true
+  navigationGeneration++
   mobileNavigationMedia?.removeEventListener('change', syncMobileNavigation)
   document.removeEventListener('visibilitychange', handleVisibilityRecovery)
   window.removeEventListener('focus', recoverInteractionState)
@@ -493,8 +501,10 @@ onBeforeUnmount(() => {
 })
 
 watch(
-  () => route.path,
+  () => route.fullPath,
   () => {
+    pendingNavigationPath = ''
+    navigationGeneration++
     recoverInteractionState()
     mobileNavigationOpen.value = false
   },

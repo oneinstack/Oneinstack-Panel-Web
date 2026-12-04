@@ -27,18 +27,22 @@ const toUserManagementButtonKey = (key: string) => {
 }
 
 /**
- * User-management operation permissions are resolved from the page children.
- * Missing operation nodes intentionally remain allowed; only enabled=false denies access.
+ * Resolve write permissions from the backend action matrix, then apply menu
+ * visibility. Missing menu children must not grant unassigned operations.
  */
 export const hasUserManagementButtonAccess = (key: string) => {
   const config = useConfigStore()
+  const actionKey = toUserManagementButtonKey(key).replace(/^button\./, '')
+  if (config.actionAccess?.[actionKey] === false) return false
   if (config.isAdministrator()) return true
+  if (config.actionAccess?.[actionKey] !== true) return false
 
   const nodes = config.menuTree as UserManagementAccessNode[]
   const userManagement = ['userManagement', 'user', 'user-management']
     .map((parentKey) => findNode(nodes, parentKey))
     .find(Boolean)
   const children = userManagement?.children
+  if (userManagement?.enabled === false) return false
   if (!Array.isArray(children) || children.length === 0) return true
 
   const button = children.find((node) => node?.key === toUserManagementButtonKey(key))

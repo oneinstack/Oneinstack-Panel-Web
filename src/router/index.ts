@@ -1,6 +1,7 @@
 import { createRouter, createWebHashHistory } from 'vue-router'
 
 import System from '@/utils/System'
+import { plainPanelTitle } from '@/utils/panel-title'
 import prefetchRouteData from './prefetch'
 import { CRouter } from 'tools-vue3'
 import routes from './routes'
@@ -67,7 +68,7 @@ export const initRouter = () => {
   const authRedirectWhiteList = ['/login', '/login/scan']
   router.beforeEach(async (to, from, next) => {
     let _name = (to.meta.name as any) || ''
-    let _title = sconfig.panelTitle || System.env.title
+    let _title = plainPanelTitle(sconfig.panelTitle || System.env.title)
     if (_name) _title = _title + ' - ' + _name
     document.title = _title
     document.documentElement.scrollTop = 0
@@ -118,7 +119,8 @@ export const initRouter = () => {
   // Route components are lazy-loaded. A deployment can briefly serve an old
   // index with chunks from a newer build, so recover at the router boundary
   // instead of leaving navigation on the previous page.
-  router.onError((error, to) => {
+  router.onError((error, to, from) => {
+    if (router.currentRoute.value.fullPath !== from.fullPath) return
     if (isDynamicImportError(error)) {
       reloadOnceForChunkFailure(to.fullPath)
     }
@@ -133,7 +135,9 @@ export const initRouter = () => {
       _arr.forEach((v: string) => {
         if (_routesMap[v]) {
           void _routesMap[v].component().catch((error: unknown) => {
-            if (isDynamicImportError(error)) reloadOnceForChunkFailure()
+            // Background prefetch must not interrupt a form on the current
+            // page. A real navigation has its own bounded recovery above.
+            console.warn(`[prefetch] Failed to warm route ${v}`, error)
           })
         }
       })

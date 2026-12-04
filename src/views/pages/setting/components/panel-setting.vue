@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { plainPanelTitle } from '@/utils/panel-title'
 import { computed, onMounted, reactive, watch } from 'vue'
 import settingForm, { FormItem } from './setting-form.vue'
 import { Api } from '@/api/modules'
@@ -63,6 +64,11 @@ const normalizePanelEntryPath = (path?: string | null) => {
   return normalized.replace(/\/+$/, '')
 }
 
+const normalizeEntryInput = (path: string) => {
+  const value = path.trim()
+  return value && !value.startsWith('/') ? `/${value}` : value
+}
+
 const getSettingValue = (prop: string) => String(conf.settingData.find(item => item.prop === prop)?.value || '').trim()
 
 const getErrorMessage = (error: unknown, fallback: string) => {
@@ -99,7 +105,7 @@ const promptCurrentPassword = async (title: string, message: string, confirmButt
 
 async function savePanelTitle() {
   if (!canUpdatePanelAlias.value) return
-  const title = getSettingValue('title')
+  const title = plainPanelTitle(getSettingValue('title'))
   if (!title) {
     ElMessage.warning(t('setting.panel.inputAlias', 'Enter a panel alias'))
     return
@@ -119,10 +125,13 @@ async function savePanelTitle() {
       }
     )
     setActionLoading('title', true)
-    await Api.updateSystemTitley({ title })
-    sconfig.setPanelTitle(title)
-    System.env.title = title
-    document.title = title
+    const { data } = await Api.updateSystemTitley({ title })
+    const savedTitle = plainPanelTitle(data?.title || title)
+    sconfig.setPanelTitle(savedTitle)
+    System.env.title = savedTitle
+    document.title = savedTitle
+    const titleSetting = conf.settingData.find(item => item.prop === 'title')
+    if (titleSetting) titleSetting.value = savedTitle
     ElMessage.success(t('setting.panel.aliasSuccess', 'Panel alias changed'))
   } catch (error) {
     if (error !== 'cancel' && error !== 'close') ElMessage.error(getErrorMessage(error, t('setting.panel.aliasFailed', 'Failed to change panel alias')))
@@ -539,7 +548,8 @@ const writeClipboardText = async (text: string) => {
 
 const savePanelEntry = async (rotatePanelEntry = false) => {
   if (!canUpdatePanelEntry.value) return
-  const panelEntryPath = panelEntry.panelEntryPath.trim()
+  const panelEntryPath = normalizeEntryInput(panelEntry.panelEntryPath)
+  panelEntry.panelEntryPath = panelEntryPath
   if (!rotatePanelEntry && panelEntry.panelEntryEnabled && panelEntryPath && !/^\/[A-Za-z0-9]{10,20}$/.test(panelEntryPath)) {
     ElMessage.warning(t('setting.panel.invalidEntryPath', 'Use / followed by 10–20 letters or digits. The path is case-sensitive.'))
     return
@@ -678,6 +688,7 @@ onMounted(() => {
           <div class="panel-entry-form__control">
             <el-input
               v-model="panelEntry.panelEntryPath"
+              @blur="panelEntry.panelEntryPath = normalizeEntryInput(panelEntry.panelEntryPath)"
               :disabled="!canUpdatePanelEntry || !panelEntry.panelEntryEnabled"
               :placeholder="t('setting.panel.entryPlaceholder', 'Leave empty for backend generation, e.g. /AbCd123456')"
             />

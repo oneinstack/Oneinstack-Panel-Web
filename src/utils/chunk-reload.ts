@@ -1,5 +1,8 @@
 const CHUNK_RELOAD_FLAG = '__oneinstack_chunk_reload__'
 const CHUNK_RELOAD_TARGET = '__oneinstack_chunk_reload_target__'
+const CHUNK_RELOAD_SOURCE = '__oneinstack_chunk_reload_source__'
+const CHUNK_RELOAD_TIME = '__oneinstack_chunk_reload_time__'
+const MAX_RECOVERY_AGE_MS = 30_000
 const CHUNK_RELOAD_ATTEMPTS = '__oneinstack_chunk_reload_attempts__'
 const NAVIGATION_STALL_TARGET = '__oneinstack_navigation_stall_target__'
 const MAX_CHUNK_RELOAD_ATTEMPTS = 1
@@ -57,12 +60,22 @@ export const reloadOnceForChunkFailure = (target?: string) => {
   if (attempts >= MAX_CHUNK_RELOAD_ATTEMPTS) return false
 
   sessionStorage.setItem(CHUNK_RELOAD_ATTEMPTS, String(attempts + 1))
+  sessionStorage.setItem(CHUNK_RELOAD_SOURCE, normalizeTarget(window.location.hash.slice(1)) || '/')
+  sessionStorage.setItem(CHUNK_RELOAD_TIME, String(Date.now()))
   sessionStorage.setItem(CHUNK_RELOAD_FLAG, '1')
   window.location.reload()
   return true
 }
 
-export const getPendingChunkReloadTarget = () => normalizeTarget(sessionStorage.getItem(CHUNK_RELOAD_TARGET) || '')
+export const getPendingChunkReloadTarget = () => {
+  const source = normalizeTarget(window.location.hash.slice(1)) || '/'
+  const createdAt = Number(sessionStorage.getItem(CHUNK_RELOAD_TIME) || 0)
+  if (sessionStorage.getItem(CHUNK_RELOAD_FLAG) !== '1' ||
+      sessionStorage.getItem(CHUNK_RELOAD_SOURCE) !== source ||
+      !Number.isFinite(createdAt) || createdAt <= 0 ||
+      Date.now() - createdAt < 0 || Date.now() - createdAt > MAX_RECOVERY_AGE_MS) return ''
+  return normalizeTarget(sessionStorage.getItem(CHUNK_RELOAD_TARGET) || '')
+}
 
 export const clearChunkReloadFlag = () => {
   sessionStorage.removeItem(CHUNK_RELOAD_FLAG)
@@ -71,6 +84,8 @@ export const clearChunkReloadFlag = () => {
 export const clearChunkReloadRecovery = () => {
   sessionStorage.removeItem(CHUNK_RELOAD_FLAG)
   sessionStorage.removeItem(CHUNK_RELOAD_TARGET)
+  sessionStorage.removeItem(CHUNK_RELOAD_SOURCE)
+  sessionStorage.removeItem(CHUNK_RELOAD_TIME)
   sessionStorage.removeItem(CHUNK_RELOAD_ATTEMPTS)
 }
 
@@ -90,6 +105,8 @@ export const reloadChunkContentOnce = (target: string, content: string) => {
   try {
     sessionStorage.setItem(contentRetryKey(target, content), '1')
     sessionStorage.setItem(CHUNK_RELOAD_TARGET, normalizeTarget(window.location.hash.slice(1)) || normalizeTarget(target))
+    sessionStorage.setItem(CHUNK_RELOAD_SOURCE, normalizeTarget(window.location.hash.slice(1)) || '/')
+    sessionStorage.setItem(CHUNK_RELOAD_TIME, String(Date.now()))
     sessionStorage.setItem(CHUNK_RELOAD_FLAG, '1')
     window.location.reload()
     return true

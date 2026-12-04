@@ -1,4 +1,7 @@
 export default {
+  resetSearch: "Reset filters",
+  batchSelectionHint: "{count} accounts selected. The signed-in account cannot be included in batch actions.",
+
   batchDeleteConfirm: 'Permanently delete the {count} selected accounts and their sessions? This cannot be undone.',
   batchPartial: 'Completed {completed}/{total}; remaining operations stopped. Review the list before retrying.',
 

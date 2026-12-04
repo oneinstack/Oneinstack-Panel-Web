@@ -14,6 +14,7 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { ArrowRight, CircleCheck, CollectionTag, Delete, Edit, Key, Plus, User, View } from '@element-plus/icons-vue'
 import i18n from '@/lang'
 import { getUserManagementCapabilities } from './access'
+import { useConfigStore } from '@/stores/modules/config'
 
 interface AccessRole {
   code?: string
@@ -819,6 +820,11 @@ const deleteUser = async (row: AccessUser) => {
 
 onMounted(async () => {
   try {
+    const config = useConfigStore()
+    if (!config.isAdministrator()) {
+      const { data } = await Api.getAccessMatrix()
+      config.setAccessMatrix(data || {})
+    }
     await loadBootstrap()
     await loadUsers()
   } catch (error: any) {
@@ -917,13 +923,14 @@ onMounted(async () => {
           <div class="toolbar-right">
             <el-button v-if="canAssignUserRole" :disabled="!selectedUsers.length || batchDeleting" @click="openBatchRoleEditor">{{ $t('userManagement.changeRole') }}</el-button>
             <el-button v-if="canDeleteUser" type="danger" plain :disabled="!selectedUsers.length" :loading="batchDeleting" @click="deleteSelectedUsers">{{ $t('common.delete') }}</el-button>
-            <el-button v-if="canReadUsers" @click="resetUsers">{{ $t('common.reset') }}</el-button>
+            <el-button v-if="canReadUsers" @click="resetUsers">{{ $t('userManagement.resetSearch') }}</el-button>
             <el-button v-if="canCreateUser" type="primary" @click="createUserDialog.open()">{{ $t('userManagement.createUser') }}</el-button>
           </div>
         </div>
         <div class="toolbar-note">
           <span>{{ $t('userManagement.toolbarCount', { count: userState.total }) }}</span>
           <span>{{ $t('userManagement.toolbarHint') }}</span>
+          <span>{{ $t('userManagement.batchSelectionHint', { count: selectedUsers.length }) }}</span>
         </div>
       </div>
 

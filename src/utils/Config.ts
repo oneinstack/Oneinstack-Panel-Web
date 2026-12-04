@@ -48,6 +48,7 @@ export default class Config {
    * 初始化
    */
   static async init(app: App) {
+    const startupPath = window.location.hash.slice(1) || "/";
     // 初始化系统参数
     System.init();
 
@@ -79,7 +80,9 @@ export default class Config {
       clearChunkContentRecovery(router.currentRoute.value.fullPath, "startup");
       const pendingTarget = getPendingChunkReloadTarget();
       clearChunkReloadFlag();
-      if (!pendingTarget || router.currentRoute.value.fullPath === pendingTarget) {
+      if (!pendingTarget || router.currentRoute.value.fullPath === pendingTarget ||
+          (window.location.hash.slice(1) || "/") !== startupPath ||
+          router.currentRoute.value.fullPath !== startupPath) {
         clearChunkReloadRecovery();
         return;
       }
