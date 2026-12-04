@@ -83,6 +83,14 @@
             <el-option v-for="library in backupLibraries" :key="library.id" :label="`${library.name} (#${library.id})`" :value="String(library.id)" />
           </el-select>
           <el-select
+            v-else-if="ruleForm.template_id === 'website-backup' && parameter.name === 'websiteId'"
+            :loading="backupWebsitesLoading"
+            v-model="ruleForm.template_params[parameter.name]"
+            style="width: 100%"
+          >
+            <el-option v-for="site in backupWebsites" :key="site.id" :label="`${site.name} (#${site.id})`" :value="String(site.id)" />
+          </el-select>
+          <el-select
             v-else-if="parameter.type === 'select'"
             v-model="ruleForm.template_params[parameter.name]"
             style="width: 100%"
@@ -366,6 +374,9 @@ interface TaskTemplate {
 }
 
 const templates = ref<TaskTemplate[]>([])
+const backupWebsites = ref<{id: number; name: string}[]>([])
+const backupWebsitesLoading = ref(false)
+let backupWebsiteRequestSequence = 0
 const backupLibraries = ref<{id: number; name: string}[]>([])
 const backupLibrariesLoading = ref(false)
 let backupLibraryRequestSequence = 0
@@ -495,6 +506,23 @@ watch([() => ruleForm.template_id, () => props.modelValue], async ([id, visible]
     // The API layer displays the failure; keep unavailable choices empty.
   } finally {
     if (sequence === backupLibraryRequestSequence) backupLibrariesLoading.value = false
+  }
+})
+
+watch([() => ruleForm.template_id, () => props.modelValue], async ([id, visible]) => {
+  const sequence = ++backupWebsiteRequestSequence
+  if (id !== 'website-backup' || !visible) return
+  backupWebsitesLoading.value = true
+  backupWebsites.value = []
+  try {
+    const { data } = await Api.getWebsiteList({ page: 1, pageSize: 1000 })
+    if (sequence === backupWebsiteRequestSequence) {
+      backupWebsites.value = (data?.data || []).filter((site: any) => site.origin !== 'oneinstack-script')
+    }
+  } catch {
+    // Keep unavailable choices empty; the request layer displays the error.
+  } finally {
+    if (sequence === backupWebsiteRequestSequence) backupWebsitesLoading.value = false
   }
 })
 

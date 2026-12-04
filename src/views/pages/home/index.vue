@@ -108,7 +108,9 @@ const conf = reactive({
       name: 'Security risks',
       nameKey: 'home.securityRisk',
       icon: 'home-software',
-      value: 0
+      value: '--',
+      matrixKey: 'monitor',
+      linkFn: () => System.router.push('/monitor')
     },
     {
       name: 'Memo',
@@ -540,6 +542,8 @@ const conf = reactive({
     update: async () => {
       if (!canReadDashboard.value) return
       latestSystemInfo = (await Api.getSysinfo()).data
+      const root = latestSystemInfo?.disk_usage?.find((disk: {path: string}) => disk.path === '/')
+      conf.category[2].value = root ? (Number(root.usedPercent) >= 85 ? 1 : 0) : '--'
       conf.statusData.render()
     },
     render: () => {

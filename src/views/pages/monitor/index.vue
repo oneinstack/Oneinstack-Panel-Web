@@ -56,6 +56,9 @@ interface MonitorHistoryData {
 }
 
 interface MonitorSummary {
+  currentDisk?: { usedPercent: number }
+  diskCheckedAt?: string
+  diskError?: string
   latest?: MetricSample
   ruleCount: number
   enabledRules: number
@@ -963,7 +966,8 @@ onUnmounted(() => {
       </div>
       <div class="stat-card warning">
         <span>{{ $t('monitor.diskUsage') }}</span>
-        <strong>{{ formatPercent(summary.latest?.diskPercent) }}</strong>
+        <strong :style="{ color: Number(summary.currentDisk?.usedPercent) >= 95 ? '#ef4444' : Number(summary.currentDisk?.usedPercent) >= 90 ? '#f97316' : Number(summary.currentDisk?.usedPercent) >= 85 ? '#eab308' : undefined }">{{ formatPercent(summary.currentDisk?.usedPercent) }}</strong>
+        <small v-if="summary.diskError">{{ summary.diskError }}</small>
         <small>{{ $t('monitor.writeRateValue', { value: formatRate(summary.latest?.diskWriteBps) }) }}</small>
       </div>
       <div class="stat-card danger">
