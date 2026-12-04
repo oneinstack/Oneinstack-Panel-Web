@@ -236,7 +236,11 @@ const conf = reactive({
                 type: 'custom',
                 rules: [
                   { required: true, message: t('database.databaseNameRequired', 'Enter database name'), trigger: 'blur' },
-                  { pattern: /^[A-Za-z][A-Za-z0-9_]{0,31}$/, message: t('database.databaseNameFormat'), trigger: ['blur', 'change'] }
+                  { validator: (_rule: unknown, value: string, callback: (error?: Error) => void) => {
+                    const name = String(value || '')
+                    const valid = Array.from(name).length >= 1 && Array.from(name).length <= 64 && !/[.\\/\u0000-\u001f\u007f-\u009f\ud800-\udfff]/u.test(name) && !name.endsWith(' ') && Array.from(name).every((ch) => ch.codePointAt(0)! <= 0xffff)
+                    callback(valid ? undefined : new Error(t('database.databaseNameFormat')))
+                  }, trigger: ['blur', 'change'] }
                 ]
               },
               {

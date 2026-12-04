@@ -1633,7 +1633,7 @@ const archiveTaskRunningCount = computed(
             </el-dropdown-menu>
           </template>
         </el-dropdown>
-        <el-dropdown v-if="canFilePermission('create')">
+        <el-dropdown v-if="canFilePermission('create')" trigger="click">
           <el-button class="command-button" :icon="FolderAdd">
             {{ t("file.newItem", "New") }}
             <el-icon class="el-icon--right"><ArrowDown /></el-icon>

@@ -4,7 +4,7 @@ export default {
   networkNotice: "Local binding prevents inbound remote access, not outbound database connections. Review grants and firewall rules before changing the component listener.",
   capacityNotice: "Capacity is cached MySQL statistics and can lag after writes. Refresh server statistics through your normal maintenance process, then sync.",
 
-  databaseNameFormat: "Use 1–32 letters, digits or underscores, starting with a letter. A dedicated user with the same name is created.",
+  databaseNameFormat: 'Use 1–64 BMP characters, including Chinese, hyphens and internal spaces. Dots, path separators, controls, emoji and trailing spaces are unsupported. A dedicated account is generated.',
 
   mysql: 'MySQL',
   redis: 'Redis',

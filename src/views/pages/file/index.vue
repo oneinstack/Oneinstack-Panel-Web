@@ -101,11 +101,11 @@ const conf = reactive({
         case 'editPER':
         case 'editUser':
           conf.form.editPER.value.isDir = row.isDir
-          conf.form.editPER.value.perm = row.permissions.padEnd(4, '0')
+          conf.form.editPER.value.perm = String(row.permissions).padStart(4, '0')
           conf.form.editPER.value.recursive = row.recursive
-          conf.form.editPER.value.owner = perms.getArrs(perms.codes.owner)[row.permissions[1]]
-          conf.form.editPER.value.group = perms.getArrs(perms.codes.group)[row.permissions[2]]
-          conf.form.editPER.value.public = perms.getArrs(perms.codes.public)[row.permissions[3]]
+          conf.form.editPER.value.owner = perms.getArrs(perms.codes.owner)[conf.form.editPER.value.perm[1]]
+          conf.form.editPER.value.group = perms.getArrs(perms.codes.group)[conf.form.editPER.value.perm[2]]
+          conf.form.editPER.value.public = perms.getArrs(perms.codes.public)[conf.form.editPER.value.perm[3]]
           conf.form.editPER.value.name = row.name
           conf.form.editUser.value.isDir = row.isDir
           conf.form.editUser.value.user = row.user
