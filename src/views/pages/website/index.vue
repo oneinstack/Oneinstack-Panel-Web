@@ -697,7 +697,7 @@ const conf = reactive({
     handleAdd: () => {
       if (!canCreateWebsite.value) return
       conf.drawer.open('add')
-      conf.form.data.value = { type: conf.website.params.type, expires_at: null }
+      conf.form.data.value = { type: conf.website.params.type, pact: 'http', tar_url: '$http_host', expires_at: null }
     }
   },
   drawer: {
@@ -712,6 +712,10 @@ const conf = reactive({
       if (type === 'edit') {
         conf.drawer.title = t('website.setWebsite', '设置网站')
         const cloneRow = structuredClone(toRaw(row))
+        if (cloneRow.type === 'proxy') {
+          cloneRow.pact ||= 'http'
+          cloneRow.tar_url ||= '$http_host'
+        }
         const domain = cloneRow.domain?.split(',')
         conf.form.data.value = cloneRow
         conf.form.data.value.hostDomain = domain[0].trim()
@@ -752,6 +756,14 @@ const conf = reactive({
             message: conf.drawer.type === 'add' ? t('website.createSuccess', '创建网站成功') : t('website.updateSuccess', '更新网站成功')
           })
           conf.drawer.show = false
+          if (conf.drawer.type === 'add') {
+            const tab = conf.tabs.list.find((item) => item.value === conf.form.data.value.type)
+            if (tab) {
+              conf.tabs.activeIndex = tab.index
+              conf.website.params.type = tab.value
+              conf.website.params.page = 1
+            }
+          }
           conf.website.getData()
         } catch (error: any) {
           if (isOperationCancelled(error)) return
@@ -777,7 +789,7 @@ const conf = reactive({
     data: {
       value: {} as any,
       items: computed<FormItem[]>(() => {
-        switch (conf.website.params.type) {
+        switch (conf.form.data.value.type) {
           case 'php':
           case 'static':
             return [
@@ -832,8 +844,6 @@ const conf = reactive({
               }
             ]
           case 'proxy':
-            conf.form.data.value.pact ||= 'http'
-            conf.form.data.value.tar_url ||= '$http_host'
             return [
               {
                 label: t('website.primaryDomain', '主域名'),
@@ -842,7 +852,7 @@ const conf = reactive({
                 prop: 'hostDomain',
                 rules: [
                   { required: true, message: t('website.primaryDomainRequired', '请输入主域名'), trigger: 'blur' },
-                  { pattern: /^([0-9a-zA-Z-]{1,}\.)+([a-zA-Z]{2,})$/, message: t('website.domainFormatError', '域名格式错误'), trigger: 'blur' }
+                  { pattern: /^(([a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+[a-zA-Z]{2,}|((25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\.){3}(25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?))(:\d{1,5})?$/, message: t('website.domainFormatError', '域名格式错误'), trigger: 'blur' }
                 ]
               },
               {
@@ -856,7 +866,22 @@ const conf = reactive({
                 type: 'custom',
                 placeholder: t('website.proxyAddressPlaceholder', '例：127.0.0.1:8080'),
                 prop: 'send_url',
-                rules: [{ required: true, message: t('website.proxyAddressRequired', '请输入代理地址'), trigger: 'blur' }]
+                rules: [
+                  { required: true, message: t('website.proxyAddressRequired', '请输入代理地址'), trigger: 'blur' },
+                  {
+                    validator: (_rule, value, callback) => {
+                      try {
+                        const target = String(value || '').trim()
+                        const parsed = new URL(`${conf.form.data.value.pact || 'http'}://${target}`)
+                        if (!target || /^[a-z][a-z0-9+.-]*:\/\//i.test(target) || /[\s;{}"'\\$`]/.test(target) || !parsed.hostname || parsed.username || parsed.password || parsed.hash) throw new Error()
+                        callback()
+                      } catch {
+                        callback(new Error(t('website.proxyAddressInvalid')))
+                      }
+                    },
+                    trigger: 'blur'
+                  }
+                ]
               },
               {
                 label: t('common.remark', '备注'),
@@ -1262,6 +1287,13 @@ loadServiceStatuses()
     <!--创建网站弹窗-->
     <custom-drawer class="website-create-drawer" :visible="conf.drawer.show" :title="conf.drawer.title" :empty-text="$t('common.noData')" :loading="conf.drawer.loading"
       size="820px" :on-close="conf.drawer.onClose" :on-confirm="conf.drawer.onConfirm">
+      <el-form v-if="conf.drawer.show && conf.drawer.type === 'add'" label-width="auto">
+        <el-form-item :label="t('website.websiteType')">
+          <el-select v-model="conf.form.data.value.type" :disabled="conf.drawer.loading" @change="conf.form.instance?.clearValidate()">
+            <el-option v-for="item in conf.tabs.list" :key="item.value" :label="t(item.nameKey)" :value="item.value" />
+          </el-select>
+        </el-form-item>
+      </el-form>
       <custom-form v-if="conf.drawer.show" :data="conf.form.data" :on-init="(el) => (conf.form.instance = el)">
         <template #send_url="{ row }">
           <el-input v-model="conf.form.data.value.send_url" :placeholder="row.placeholder">

@@ -1,4 +1,6 @@
 export default {
+  websiteType: '网站类型',
+  proxyAddressInvalid: '请选择协议并填写主机和可选端口，例如 127.0.0.1:8080；地址栏不需要重复填写 http://',
   title: '网站',
   description: '管理站点、域名、证书、备份与 Web 服务器配置',
   addWebsite: '添加网站',
@@ -148,7 +150,7 @@ export default {
     sslDescription: '申请 ACME 证书、续签、强制 HTTPS 或停用证书。', sslEnabled: 'SSL 已启用', sslDisabled: 'SSL 未启用', certificateExpires: '证书到期：{time}', certificateAvailable: '可以申请或配置网站证书', manageSsl: '管理 SSL',
     phpDescription: '指定本机 Unix Socket 或回环地址 FastCGI 端口。', fastcgiBackend: 'FastCGI 后端', phpWarning: '切换前请确认对应 PHP-FPM 服务已运行；只允许本机 Socket 或回环地址。',
     redirectDescription: '为指定站内路径配置 301、302、307 或 308 跳转。', addRedirect: '添加重定向', redirectSource: '来源 /old', redirectTarget: '目标 /new 或 https://...', noRedirects: '暂无重定向',
-    proxyDescription: '可为子路径单独代理到 HTTP/HTTPS 上游。', addProxy: '添加代理', proxyPath: '路径 /api', noProxies: '暂无附加反向代理',
+    proxyDescription: '仅为子路径配置反代：路径必须以 / 开头（例如 /app），不能是根路径 /；目标必须填写完整 HTTP/HTTPS URL（例如 http://127.0.0.1:9000）。整站反代请在创建网站时选择反向代理类型。', addProxy: '添加代理', proxyPath: '子路径 /app（不能为 /）', noProxies: '暂无附加反向代理',
     hotlinkDescription: '根据 Referer 拒绝其他站点直接引用本站静态资源。', enableHotlink: '启用防盗链', allowEmptyReferer: '允许空 Referer', allowedDomains: '允许的来源域名', protectedExtensions: '保护的扩展名',
     tamperTitle: '站点配置防篡改', tamperDescription: '比较可信配置与实际站点文件，发现外部修改后自动恢复。', managedProtection: '受管配置保护', managedProtectionTip: '不会锁定网站业务文件，也不会影响正常发布。',
     securityDescription: '启用基础安全响应头，并拒绝访问敏感目录或文件路径。', securityHeaders: '安全响应头', enable: '启用', deniedPaths: '禁止访问路径',
