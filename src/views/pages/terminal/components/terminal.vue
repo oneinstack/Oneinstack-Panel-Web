@@ -1001,6 +1001,17 @@ onBeforeUnmount(() => {
   color: #d8e2f0;
 }
 
+// _syncTextArea is disabled for CSP, so keep a focusable input box in CSS.
+// xterm's base stylesheet leaves it at left:-9999em with zero width/height.
+.terminal-screen :deep(textarea.xterm-helper-textarea) {
+  left: 0;
+  top: 0;
+  width: 1px;
+  height: 1px;
+  z-index: 0;
+  opacity: 0;
+}
+
 .terminal-screen :deep(.xterm-rows) {
   color: #d8e2f0;
   font-family: "SFMono-Regular", Consolas, "Liberation Mono", monospace;

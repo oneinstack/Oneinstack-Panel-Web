@@ -9,6 +9,7 @@ import System from '@/utils/System'
 import i18n from '@/lang'
 import { hasDatabaseButtonAccess } from './access'
 
+const connectLocal = String(System.getRouterParams().local || '') === '1'
 const requestedConnectionType = String(System.getRouterParams().type || 'mysql')
 const connectionType = ['mysql', 'redis'].includes(requestedConnectionType)
   ? requestedConnectionType
@@ -31,6 +32,7 @@ const conf: Record<string, any> = reactive({
   },
   list: {
     loading: true,
+    syncingId: 0,
     data: [],
     params: {
       type: connectionType
@@ -50,14 +52,22 @@ const conf: Record<string, any> = reactive({
         return
       }
       conf.list.loading = true
-      const { data } = await Api.getConnlist(conf.list.params)
-      conf.list.loading = false
-      conf.list.data = data
+      try {
+        const { data } = await Api.getConnlist(conf.list.params)
+        conf.list.data = data
+      } finally {
+        conf.list.loading = false
+      }
     },
     syncData: async (id: number) => {
-      if (!canSyncRemote.value) return
-      await Api.syncDatabaseConn({ id })
-      ElMessage.success(t('database.remote.syncSuccess', 'Sync succeeded'))
+      if (!canSyncRemote.value || conf.list.syncingId) return
+      conf.list.syncingId = id
+      try {
+        await Api.syncDatabaseConn({ id })
+        ElMessage.success(t('database.remote.syncSuccess', 'Sync succeeded'))
+      } finally {
+        conf.list.syncingId = 0
+      }
     },
     testData: async (row: any) => {
       if (!canTestRemote.value) return
@@ -111,6 +121,8 @@ const conf: Record<string, any> = reactive({
       } else {
         conf.form.data.value = {
           type: connectionType,
+          addr: connectLocal ? '127.0.0.1' : '',
+          root: connectionType === 'mysql' ? 'root' : 'default',
           port: connectionType === 'mysql' ? '3306' : '6379'
         }
       }
@@ -236,6 +248,7 @@ const conf: Record<string, any> = reactive({
 })
 
 conf.list.getData()
+if (connectLocal && canCreateRemote.value) conf.drawer.open('add')
 </script>
 
 <template>
@@ -280,7 +293,7 @@ conf.list.getData()
             <div class="table-row-actions">
               <el-button v-if="canUpdateRemote" type="primary" link :icon="EditPen" @click="conf.drawer.open('edit', row)">{{ t('common.edit', '编辑') }}</el-button>
               <el-button v-if="canTestRemote" type="primary" link :icon="Connection" @click="conf.list.testData(row)">{{ t('database.remote.test', '测试') }}</el-button>
-              <el-button v-if="canSyncRemote" type="primary" link :icon="Refresh" @click="conf.list.syncData(row.id)">{{ t('common.sync', '同步') }}</el-button>
+              <el-button v-if="canSyncRemote" type="primary" link :icon="Refresh" :loading="conf.list.syncingId === row.id" :disabled="Boolean(conf.list.syncingId)" @click="conf.list.syncData(row.id)">{{ t('common.sync', '同步') }}</el-button>
               <el-button v-if="canDeleteRemote" type="danger" link :icon="Delete" @click="conf.list.deleteData(row)">{{ t('common.remove', '移除') }}</el-button>
             </div>
           </template>

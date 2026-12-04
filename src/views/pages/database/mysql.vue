@@ -18,6 +18,13 @@ const sapp = useAppStore()
 const softwareTaskStore = useSoftwareTaskStore()
 
 const { conf } = defineProps<ConfProps>()
+// Browser history can mount this page without going through the tab click.
+conf.tabs.activeIndex = 0
+if (conf.list.params.type !== 'mysql') {
+  conf.list.params = { type: 'mysql', page: 1, pageSize: 10 }
+  conf.list.data = []
+  conf.list.total = 0
+}
 const t = (key: string, fallback: string, params?: Record<string, any>) => {
   const value = (i18n.t as any)(key, params)
   return value && value !== key ? value : fallback
@@ -179,20 +186,30 @@ const installPhpMyAdmin = async () => {
   }
 }
 
-const openPhpMyAdmin = (database?: string) => {
+const openPhpMyAdmin = async (database?: string) => {
   if (!canManagePhpMyAdmin.value) return
   if (!phpMyAdminInstalled.value) {
     void installPhpMyAdmin()
     return
   }
-  const target = new URL(window.location.href)
-  target.protocol = 'http:'
-  target.port = ''
-  target.pathname = '/phpMyAdmin/index.php'
+  const opened = window.open('about:blank', '_blank')
+  if (opened) opened.opener = null
+  try {
+    const { data: entry } = await Api.getPhpMyAdminEntry()
+    const target = new URL(window.location.href)
+    target.protocol = `${entry.scheme}:`
+  target.port = String(entry.port)
+  target.pathname = entry.path
   target.search = ''
   target.hash = ''
   if (database) target.searchParams.set('db', database)
-  window.open(target.toString(), '_blank', 'noopener,noreferrer')
+    if (opened) opened.location.replace(target.toString())
+    else ElMessage.warning(t('database.phpMyAdmin.popupBlocked', 'Allow pop-ups in your browser and try again.'))
+  } catch (error) {
+    opened?.close()
+    phpMyAdminPanel.visible = false
+    ElMessage.warning(t('database.phpMyAdmin.entryUnavailable', 'phpMyAdmin entry is unavailable. Repair it from Software store and check the default site and PHP-FPM.'))
+  }
 }
 
 const connectionState = reactive({
@@ -297,6 +314,8 @@ const verifyPanelPasswordDialog = reactive({
   visible: false,
   title: '',
   password: '',
+  loading: false,
+  error: '',
   resolve: null as null | ((value: string) => void),
   reject: null as null | ((reason?: string) => void)
 })
@@ -349,25 +368,42 @@ const closeVerifyPanelPasswordDialog = (reason: 'cancel' | 'close' = 'close') =>
   reject?.(reason)
 }
 
-const confirmVerifyPanelPasswordDialog = () => {
-  if (!verifyPanelPasswordDialog.password) {
+const confirmVerifyPanelPasswordDialog = async () => {
+  if (verifyPanelPasswordDialog.loading) return
+  const password = verifyPanelPasswordDialog.password
+  const pendingResolve = verifyPanelPasswordDialog.resolve
+  if (!password) {
     ElMessage.warning(t('database.security.inputPanelPassword', 'Enter current panel login password'))
     return
   }
-  const resolve = verifyPanelPasswordDialog.resolve
-  verifyPanelPasswordDialog.visible = false
-  verifyPanelPasswordDialog.title = ''
-  verifyPanelPasswordDialog.resolve = null
-  verifyPanelPasswordDialog.reject = null
-  const password = verifyPanelPasswordDialog.password
-  verifyPanelPasswordDialog.password = ''
-  resolve?.(password)
+  verifyPanelPasswordDialog.loading = true
+  verifyPanelPasswordDialog.error = ''
+  try {
+    await Api.verifyPanelPassword({ password })
+    if (!verifyPanelPasswordDialog.visible || verifyPanelPasswordDialog.resolve !== pendingResolve) return
+    const resolve = verifyPanelPasswordDialog.resolve
+    verifyPanelPasswordDialog.resolve = null
+    verifyPanelPasswordDialog.reject = null
+    verifyPanelPasswordDialog.visible = false
+    verifyPanelPasswordDialog.password = ''
+    resolve?.(password)
+  } catch (error: any) {
+    if (!verifyPanelPasswordDialog.visible || verifyPanelPasswordDialog.resolve !== pendingResolve) return
+    verifyPanelPasswordDialog.password = ''
+    verifyPanelPasswordDialog.error = error?.status === 401 || error?.status === 403 || error?.response?.status === 401 || error?.response?.status === 403
+      ? t('database.security.panelPasswordIncorrect', 'Current panel login password is incorrect')
+      : t('database.security.verificationFailed', 'Verification failed. Please try again.')
+  } finally {
+    if (!verifyPanelPasswordDialog.resolve || verifyPanelPasswordDialog.resolve === pendingResolve) verifyPanelPasswordDialog.loading = false
+  }
 }
 
 const requestPanelPassword = async (title: string) => {
   return await new Promise<string>((resolve, reject) => {
     verifyPanelPasswordDialog.visible = true
     verifyPanelPasswordDialog.title = title
+    verifyPanelPasswordDialog.error = ''
+    verifyPanelPasswordDialog.loading = false
     verifyPanelPasswordDialog.password = ''
     verifyPanelPasswordDialog.resolve = resolve
     verifyPanelPasswordDialog.reject = reject
@@ -376,7 +412,6 @@ const requestPanelPassword = async (title: string) => {
 
 const verifyPanelPassword = async (title: string) => {
   const password = await requestPanelPassword(title)
-  await Api.verifyPanelPassword({ password })
   return password
 }
 
@@ -496,7 +531,7 @@ const handleMoreAction = async (command: string, row: any) => {
       <v-s-icon name="warning" size="22" :color="conf.themeColor[sapp.theme]" />
       <span class="ellipsis" style="margin-left: 32px; flex: 1;">
         {{ t('database.backupScheduleTipPrefix', '请在添加数据库后，务必到[') }}
-        <span style="color: var(--el-color-primary)">{{ t('layout.menu.cron', '计划任务') }}</span>
+        <span style="color: var(--el-color-primary)"><a @click="System.router.push('/task')">{{ t('layout.menu.cron', '计划任务') }}</a></span>
         {{ t('database.backupScheduleTipSuffix', ']添加定时备份任务，以确保您的数据安全。温馨提示：通过第三方或者 MySQL 命令行创建的数据库需要点击“从服务器获取”才能在计划任务中备份') }}
       </span>
     </div>
@@ -511,6 +546,8 @@ const handleMoreAction = async (command: string, row: any) => {
       show-icon
       :title="databaseEnvironmentNotice"
     />
+    <el-alert type="info" :closable="false" show-icon :title="t('database.networkNotice', 'Connections use the actual server listener. Local-only binding prevents inbound remote access; outbound connections are independent. Change binding only through the component configuration after reviewing access controls.')" />
+    <el-alert type="info" :closable="false" :title="t('database.capacityNotice', 'Capacity is cached MySQL statistics, not an exact measurement. InnoDB statistics can lag after writes; refresh the server statistics through your normal maintenance process, then sync.')" />
     <div class="tool-bar">
       <el-space class="btn-group" :size="14">
         <el-tooltip v-if="canCreateDatabase" :content="addDatabaseDisabledReason" :disabled="!addDatabaseDisabledReason" placement="top">
@@ -548,6 +585,11 @@ const handleMoreAction = async (command: string, row: any) => {
         @update:page="conf.list.getData"
         @update:page-size="() => { conf.list.params.page = 1; conf.list.getData() }"
       >
+        <template #capacity="{ row }">
+          <el-tooltip :content="row.capacitySource === 'allocated_lower_bound' ? t('database.allocatedCapacity', 'At least the allocated space of dedicated InnoDB tablespaces; shared tablespaces are excluded.') : t('database.capacityNotice', 'Cached MySQL statistics; refresh server statistics before syncing.')">
+            <span>{{ row.capacitySource === 'allocated_lower_bound' ? '≥ ' : '≈ ' }}{{ row.capacity || '--' }}</span>
+          </el-tooltip>
+        </template>
         <template #empty>
           <database-environment-empty
             v-if="showEnvironmentEmpty"
@@ -627,10 +669,11 @@ const handleMoreAction = async (command: string, row: any) => {
           :placeholder="t('database.security.panelPasswordPlaceholder', '请输入当前面板登录密码')"
           @keyup.enter="confirmVerifyPanelPasswordDialog"
         />
+        <el-alert v-if="verifyPanelPasswordDialog.error" :title="verifyPanelPasswordDialog.error" type="error" :closable="false" />
       </div>
       <template #footer>
-        <el-button @click="closeVerifyPanelPasswordDialog('cancel')">{{ t('common.cancel', '取消') }}</el-button>
-        <el-button type="primary" @click="confirmVerifyPanelPasswordDialog">{{ t('common.confirm', '确定') }}</el-button>
+        <el-button :disabled="verifyPanelPasswordDialog.loading" @click="closeVerifyPanelPasswordDialog('cancel')">{{ t('common.cancel', '取消') }}</el-button>
+        <el-button type="primary" :loading="verifyPanelPasswordDialog.loading" @click="confirmVerifyPanelPasswordDialog">{{ t('common.confirm', '确定') }}</el-button>
       </template>
     </custom-dialog>
     <custom-dialog

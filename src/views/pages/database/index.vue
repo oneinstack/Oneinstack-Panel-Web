@@ -34,6 +34,7 @@ const canReadDatabase = computed(() => hasDatabaseButtonAccess(`${databaseType.v
 const canReadAccount = computed(() => hasDatabaseButtonAccess('mysql.account.read'))
 const canCreateDatabase = computed(() => databaseType.value === 'mysql' && hasDatabaseButtonAccess('mysql.create'))
 
+let listRequestSequence = 0
 const conf = reactive({
   themeColor: {
     light: ['#F7911C'],
@@ -70,6 +71,7 @@ const conf = reactive({
     password: '',
     open: (value: any) => {
       if (!canReadAccount.value) return
+      if (!value || !value.database || !value.username || !value.password) return
       conf.credential.database = value.database || ''
       conf.credential.username = value.username || ''
       conf.credential.password = value.password || ''
@@ -134,10 +136,11 @@ const conf = reactive({
       switch (conf.list.params.type) {
         case 'mysql':
           return [
+            { prop: 'id', label: 'ID', width: 80 },
             { prop: 'name', label: t('database.databaseName', 'Database name') },
             { prop: 'user', label: t('common.username', 'Username') },
             { prop: 'encoding', label: t('database.encoding', 'Charset'), placeholder: 'utf8mb4' },
-            { prop: 'capacity', label: t('database.capacity', 'Capacity'), placeholder: t('database.notConfigured', 'Not configured') },
+            { prop: 'capacity', label: t('database.capacityEstimate', 'Capacity (estimate)'), placeholder: t('database.notConfigured', 'Not configured') },
             { prop: 'p_addr', label: t('database.databaseLocation', 'Database location') },
             { prop: 'action', label: t('common.action', 'Action'), width: 520, fixed: 'right' }
           ]
@@ -160,11 +163,17 @@ const conf = reactive({
         return
       }
       conf.list.loading = true
-      const api = conf.list.params.type === 'redis' ? Api.getRedisList : Api.getDatabaseList
-      const { data: res } = await api(conf.list.params)
-      conf.list.loading = false
-      conf.list.total = res.total
-      conf.list.data = res[conf.list.params.type === 'redis' ? 'keys' : 'data']
+      const sequence = ++listRequestSequence
+      const params = { ...conf.list.params }
+      const api = params.type === 'redis' ? Api.getRedisList : Api.getDatabaseList
+      try {
+        const { data: res } = await api(params)
+        if (sequence !== listRequestSequence || params.type !== conf.list.params.type) return
+        conf.list.total = res.total
+        conf.list.data = res[params.type === 'redis' ? 'keys' : 'data']
+      } finally {
+        if (sequence === listRequestSequence) conf.list.loading = false
+      }
     }
   },
   drawer: {
@@ -174,6 +183,10 @@ const conf = reactive({
     loading: false,
     open: (type: 'add') => {
       if (!canCreateDatabase.value) return
+      conf.credential.show = false
+      conf.credential.database = ''
+      conf.credential.username = ''
+      conf.credential.password = ''
       conf.drawer.type = type
       conf.drawer.show = true
       conf.drawer.title = t('database.addDatabase', 'Add database')
@@ -184,9 +197,9 @@ const conf = reactive({
       conf.drawer.show = false
     },
     onConfirm: () => {
-      if (!canCreateDatabase.value) return
+      if (!canCreateDatabase.value || conf.drawer.loading) return
       conf.form.instance?.validate(async (valid) => {
-        if (!valid) return
+        if (!valid || conf.drawer.loading) return
         conf.drawer.loading = true
         try {
           const request = {
@@ -221,7 +234,10 @@ const conf = reactive({
                 label: t('database.databaseName', 'Database name'),
                 prop: 'name',
                 type: 'custom',
-                rules: [{ required: true, message: t('database.databaseNameRequired', 'Enter database name'), trigger: 'blur' }]
+                rules: [
+                  { required: true, message: t('database.databaseNameRequired', 'Enter database name'), trigger: 'blur' },
+                  { pattern: /^[A-Za-z][A-Za-z0-9_]{0,31}$/, message: t('database.databaseNameFormat'), trigger: ['blur', 'change'] }
+                ]
               },
               {
                 label: t('database.addTo', 'Add to'),
@@ -287,7 +303,7 @@ const copyCredential = async () => {
     if (!copied) throw new Error(t('database.credentialCopyFailed', 'Copy failed. Check browser clipboard permission.'))
     ElMessage.success(t('database.credentialCopied', 'Account and password copied'))
   } catch (error: any) {
-    // ElMessage.error(error?.message || t('database.credentialCopyFailed', 'Copy failed. Check browser clipboard permission.'))
+    ElMessage.error(error?.message || t('database.credentialCopyFailed', 'Copy failed. Check browser clipboard permission.'))
   }
 }
 </script>

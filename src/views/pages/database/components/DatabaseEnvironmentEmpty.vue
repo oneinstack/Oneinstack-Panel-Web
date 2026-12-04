@@ -27,7 +27,7 @@ const description = computed(() =>
     : t('database.environment.notInstalledDescription', '安装本机 {name}，或连接一台已有的远程服务器后即可开始管理。', { name: displayName.value }))
 )
 
-const openRemote = () => System.router.push(`/database/remote?type=${props.type}`)
+const openRemote = () => System.router.push(`/database/remote?type=${props.type}${props.installed ? '&local=1' : ''}`)
 const openSoftware = () => System.router.push(`/software?component=${props.type}`)
 </script>
 
@@ -41,7 +41,7 @@ const openSoftware = () => System.router.push(`/software?component=${props.type}
       <span>{{ description }}</span>
     </div>
     <div class="environment-actions">
-      <el-button v-if="canRemoteCreate !== false" :icon="Connection" @click="openRemote">{{ t('database.environment.addRemoteDatabase', '添加远程数据库') }}</el-button>
+      <el-button v-if="canRemoteCreate !== false" :icon="Connection" @click="openRemote">{{ installed ? t('database.environment.connectLocalDatabase', '连接本机数据库') : t('database.environment.addRemoteDatabase', '添加远程数据库') }}</el-button>
       <el-button type="primary" :icon="Download" @click="openSoftware">
         {{ installed ? t('database.environment.viewSoftware', '查看 {name}', { name: displayName }) : t('database.environment.installSoftware', '安装 {name}', { name: displayName }) }}
       </el-button>

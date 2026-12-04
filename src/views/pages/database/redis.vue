@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, reactive } from 'vue'
+import { computed, reactive, onUnmounted } from 'vue'
 import { ConfProps } from './index.vue'
 import { Api } from '@/api/modules'
 import { WarningFilled } from '@element-plus/icons-vue'
@@ -14,6 +14,9 @@ const t = (key: string, fallback: string, params?: Record<string, any>) => {
   const value = (i18n.t as any)(key, params)
   return value && value !== key ? value : fallback
 }
+let disposed = false
+let serverRequestSequence = 0
+onUnmounted(() => { disposed = true; serverRequestSequence++ })
 const canReadDatabase = computed(() => hasDatabaseButtonAccess('redis.read'))
 const canCreateRemoteDatabase = computed(() => hasDatabaseButtonAccess('remote.create'))
 
@@ -23,10 +26,11 @@ const conf = reactive({
     loading: true,
     options: [] as { label: string; value: number }[],
     getOptions: async () => {
-      if (!canReadDatabase.value) return
+      if (!canReadDatabase.value || disposed) return
       conf.server.loading = true
       try {
-        const { data } = await Api.getConnlist(conf.list.params)
+        const { data } = await Api.getConnlist({ type: 'redis' })
+        if (disposed) return
         conf.server.options = data.map((item: any) => ({
           label: item.remark ? `${item.remark}(${item.addr})` : item.addr,
           value: item.id
@@ -44,9 +48,12 @@ const conf = reactive({
       }
     },
     onChange: async (value: number) => {
+      if (disposed) return
+      const sequence = ++serverRequestSequence
       conf.list.params.id = value
       conf.dbList.params.id = value
       await conf.dbList.getData()
+      if (disposed || sequence !== serverRequestSequence) return
       const firstDatabase = conf.dbList.data[0]
       if (firstDatabase) {
         await handleTabClick(firstDatabase.name)
@@ -65,12 +72,18 @@ const conf = reactive({
     data: [] as any[],
     getData: async () => {
       if (!canReadDatabase.value) return
-      const { data: res } = await Api.getDatabaseList(conf.dbList.params)
+      const sequence = serverRequestSequence
+      const { data: res } = await Api.getDatabaseList({ ...conf.dbList.params })
+      if (disposed || sequence !== serverRequestSequence) return
       conf.dbList.data = res.data
     }
   }
 })
 
+conf.tabs.activeIndex = 3
+conf.list.params = { type: 'redis', page: 1, pageSize: 10 }
+conf.list.data = []
+conf.list.total = 0
 conf.list.loading = false
 
 const redisDatabaseTabs = computed(() =>
@@ -81,7 +94,7 @@ const redisDatabaseTabs = computed(() =>
 )
 
 const handleTabClick = async (key: string | number | undefined) => {
-  if (!canReadDatabase.value) return
+  if (!canReadDatabase.value || disposed) return
   const database = Number(key ?? 0)
   if (!Number.isInteger(database) || database < 0) return
   conf.list.params.r_db = database

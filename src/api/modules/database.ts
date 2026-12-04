@@ -1,6 +1,7 @@
 import http from "@/api";
 
 export const databaseApi = {
+  getPhpMyAdminEntry: () => http.get("/storage/phpmyadmin/entry"),
   /** 获取数据库列表 */
   getDatabaseList: (obj: any) => {
     return http.post("/storage/liblist", obj);

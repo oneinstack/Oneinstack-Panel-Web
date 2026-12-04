@@ -68,9 +68,12 @@ const cancelLabel = computed(() => props.cancelText || t('common.cancel', 'Cance
 const confirmLabel = computed(() => props.confirmText || t('common.confirm', 'Confirm'))
 
 const commitClose = () => {
+  if (!props.visible) return
   emit('update:visible', false)
-  props.onClose?.()
-  emit('close')
+  // Legacy callers pass :on-close; newer callers use @close. Both are
+  // exposed as callback props, so invoking both the prop and emit duplicates it.
+  if (props.onClose) props.onClose()
+  else emit('close')
 }
 
 const close = () => {
@@ -83,8 +86,9 @@ const close = () => {
 }
 
 const confirm = () => {
-  props.onConfirm?.()
-  emit('confirm')
+  if (props.loading || props.confirmDisabled) return
+  if (props.onConfirm) props.onConfirm()
+  else emit('confirm')
 }
 
 const handleVisibleChange = (value: boolean) => {

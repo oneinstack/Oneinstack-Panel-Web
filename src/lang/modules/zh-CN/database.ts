@@ -1,4 +1,11 @@
 export default {
+  allocatedCapacity: '独立 InnoDB 表空间的已分配空间下限；不包含共享表空间。',
+  capacityEstimate: "容量（分配下限 / 估算）",
+  networkNotice: "连接以服务器实际监听配置为准。仅监听本机时不接受远程连入，但不影响面板连接远程数据库；需要远程访问时，请先检查授权和防火墙，再通过组件配置修改监听。",
+  capacityNotice: "容量来自上次同步的 MySQL 统计，写入后可能暂未更新，不代表精确数据大小。请按正常维护流程刷新数据库统计后，再同步面板。",
+
+  databaseNameFormat: "数据库名须以字母开头，仅含字母、数字和下划线，最长 32 位；会创建同名专用用户",
+
   mysql: 'MySQL',
   redis: 'Redis',
   databaseName: '数据库名',
@@ -34,6 +41,7 @@ export default {
   more: '更多',
   quickManage: '快捷管理',
   environment: {
+    connectLocalDatabase: "连接本机数据库",
     connectionMissingTitle: '未检测到可用的 {name} 连接',
     notInstalledTitle: '当前未安装 {name} 环境，也没有远程数据库',
     connectionMissingDescription: '本机服务已安装，但连接尚未就绪。可以添加当前或远程服务器连接。',
@@ -47,6 +55,8 @@ export default {
     installSoftware: '安装 {name}'
   },
   phpMyAdmin: {
+    entryUnavailable: "phpMyAdmin 入口不可用，请从软件商店修复，并检查默认站点和 PHP-FPM。",
+    popupBlocked: "请允许浏览器弹出窗口后重试。",
     quickTitle: 'phpMyAdmin 快捷管理',
     drawerTitle: 'phpMyAdmin 管理',
     installed: '已安装',
@@ -94,6 +104,7 @@ export default {
     securityNoteDatabase: '可从数据库列表直接进入对应数据库。'
   },
   security: {
+    verificationFailed: "验证失败，请重试。",
     inputPanelPassword: '请输入当前面板登录密码',
     passwordLengthWarning: '密码长度必须为 12–128 位',
     viewDatabaseAccount: '查看数据库账号',

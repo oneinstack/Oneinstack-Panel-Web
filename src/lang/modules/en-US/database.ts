@@ -1,4 +1,11 @@
 export default {
+  allocatedCapacity: 'Allocated space of dedicated InnoDB tablespaces; shared tablespaces are excluded.',
+  capacityEstimate: "Capacity (allocated / estimate)",
+  networkNotice: "Local binding prevents inbound remote access, not outbound database connections. Review grants and firewall rules before changing the component listener.",
+  capacityNotice: "Capacity is cached MySQL statistics and can lag after writes. Refresh server statistics through your normal maintenance process, then sync.",
+
+  databaseNameFormat: "Use 1–32 letters, digits or underscores, starting with a letter. A dedicated user with the same name is created.",
+
   mysql: 'MySQL',
   redis: 'Redis',
   databaseName: 'Database name',
@@ -34,6 +41,7 @@ export default {
   more: 'More',
   quickManage: 'Quick manage',
   environment: {
+    connectLocalDatabase: "Connect local database",
     connectionMissingTitle: 'No available {name} connection detected',
     notInstalledTitle: '{name} is not installed and no remote database is connected',
     connectionMissingDescription: 'The local service is installed, but the connection is not ready yet. You can add a local or remote server connection.',
@@ -47,6 +55,8 @@ export default {
     installSoftware: 'Install {name}'
   },
   phpMyAdmin: {
+    entryUnavailable: "phpMyAdmin entry is unavailable. Repair it from Software store and check the default site and PHP-FPM.",
+    popupBlocked: "Allow pop-ups in your browser and try again.",
     quickTitle: 'phpMyAdmin quick management',
     drawerTitle: 'phpMyAdmin management',
     installed: 'Installed',
@@ -94,6 +104,7 @@ export default {
     securityNoteDatabase: 'Open a specific database directly from the database list.'
   },
   security: {
+    verificationFailed: "Verification failed. Please try again.",
     inputPanelPassword: 'Enter current panel login password',
     passwordLengthWarning: 'Password length must be 12-128 characters',
     viewDatabaseAccount: 'View database account',
