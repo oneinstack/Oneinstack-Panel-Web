@@ -250,6 +250,7 @@ defineExpose({
           :placeholder="t('container.create.commandPlaceholder')"
         />
         <div class="field-help">{{ t('container.create.commandHelp') }}</div>
+        <el-alert v-if="!form.commandText.trim() && !form.entrypointText.trim()" type="info" :closable="false" title="留空使用镜像默认 CMD/ENTRYPOINT。没有默认启动命令时必须填写；alpine 等交互 Shell 镜像需启用 TTY/标准输入，或填写持续运行的命令，否则启动后会立即退出。" />
       </el-form-item>
       <el-form-item :label="t('container.create.entrypoint')">
         <el-input

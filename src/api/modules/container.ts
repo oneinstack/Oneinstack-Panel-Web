@@ -240,8 +240,8 @@ export const containerApi = {
     );
   },
   /** 清理悬空镜像 */
-  pruneContainerImages: () => {
-    return http.post("/containers/images/prune", { confirm: true });
+  pruneContainerImages: (all = false) => {
+    return http.post("/containers/images/prune", { confirm: true, all });
   },
   /** 清理构建缓存 */
   pruneContainerBuildCache: () => {

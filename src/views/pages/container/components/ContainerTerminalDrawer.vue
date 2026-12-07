@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, h, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import PanelPasswordPrompt from '../../software/components/PanelPasswordPrompt.vue'
 import {
   CopyDocument,
   Delete,
@@ -316,23 +317,25 @@ const confirmHighRisk = async () => {
   return true
 }
 
+const passwordPrompt = ref<InstanceType<typeof PanelPasswordPrompt>>()
+let connectionAttempt = 0
 const connectTerminal = async () => {
   if (!props.target?.ID || connecting.value || connectionState.value === 'connected') return
+  const attempt = ++connectionAttempt, targetId = props.target.ID
   connecting.value = true
   connectionState.value = 'connecting'
   lastConnectionError.value = ''
   try {
-    const { value: password } = await ElMessageBox.prompt(
-      t('container.terminal.passwordPromptMessage', 'Enter the current administrator password to sign a one-time container terminal ticket.'),
-      t('container.terminal.passwordPromptTitle', 'Open container terminal session'),
-      {
-        inputType: 'password',
-        inputPlaceholder: t('container.terminal.adminPassword', 'Administrator password'),
-        confirmButtonText: t('container.terminal.authenticateAndConnect', 'Authenticate and connect'),
-        cancelButtonText: t('common.cancel', 'Cancel'),
-        inputValidator: (value) => Boolean(value?.trim()) || t('container.terminal.passwordRequired', 'Enter password')
-      }
-    )
+    const password = await passwordPrompt.value?.open({
+      title: t('container.terminal.passwordPromptTitle', 'Open container terminal session'),
+      message: t('container.terminal.passwordPromptMessage', 'Enter the current administrator password to sign a one-time container terminal ticket.'),
+      placeholder: t('container.terminal.adminPassword', 'Administrator password'),
+      requiredMessage: t('container.terminal.passwordRequired', 'Enter password'),
+      confirmText: t('container.terminal.authenticateAndConnect', 'Authenticate and connect'),
+      cancelText: t('common.cancel', 'Cancel')
+    })
+    if (!password) throw new Error('cancel')
+    if (!props.modelValue || props.target?.ID !== targetId || attempt !== connectionAttempt) return
     const confirmedHighRisk = await confirmHighRisk().catch(() => false)
     if (status.value?.requiresHighRiskConfirmation && !confirmedHighRisk) {
       throw new Error('cancel')
@@ -340,11 +343,12 @@ const connectTerminal = async () => {
     const { data } = await Api.createContainerTerminalTicket(
       props.target.ID,
       {
-        password: password.trim(),
+        password,
         confirmHighRisk: status.value?.requiresHighRiskConfirmation ? true : undefined
       },
       { silentError: true }
     )
+    if (!props.modelValue || props.target?.ID !== targetId || attempt !== connectionAttempt) return
     const apiBase = new URL(System.env.API || '/v1', window.location.origin)
     await initializeTerminal()
     const protocol = apiBase.protocol === 'https:' ? 'wss:' : 'ws:'
@@ -386,6 +390,7 @@ const connectTerminal = async () => {
       void loadStatus(true)
     }
   } catch (error: any) {
+    if (attempt !== connectionAttempt || props.target?.ID !== targetId || !props.modelValue) return
     connecting.value = false
     connectionState.value = 'disconnected'
     destroyTerminal()
@@ -473,6 +478,8 @@ watch(
 watch(
   () => [props.modelValue, props.target?.ID] as const,
   async ([isVisible]) => {
+    connectionAttempt++
+    passwordPrompt.value?.cancel()
     if (!isVisible) {
       disconnectTerminal()
       destroyTerminal()
@@ -490,6 +497,8 @@ watch(
 )
 
 onBeforeUnmount(() => {
+  connectionAttempt++
+  passwordPrompt.value?.cancel()
   if (statusTimer !== undefined) window.clearInterval(statusTimer)
   document.removeEventListener('fullscreenchange', handleFullscreenChange)
   socket?.close(1000, 'container terminal drawer closed')
@@ -641,6 +650,7 @@ watch(
       </div>
     </div>
   </custom-drawer>
+  <PanelPasswordPrompt ref="passwordPrompt" />
 </template>
 
 <style scoped lang="less">

@@ -3403,7 +3403,7 @@ const pruneImages = async (type: "images" | "build-cache") => {
       ? t("container.cleanupImages")
       : t("container.cleanupBuildCache");
   await ElMessageBox.confirm(
-    t("container.confirmations.pruneNotice", undefined, { action: label }),
+    type === "images" ? "将清理全部未被任何容器引用的镜像（含带标签镜像）；运行中和已停止容器使用的镜像会保留。需要时须重新拉取，是否继续？" : t("container.confirmations.pruneNotice", undefined, { action: label }),
     t("container.confirmations.previewTitle", undefined, { action: label }),
     {
       type: "warning",
@@ -3413,7 +3413,7 @@ const pruneImages = async (type: "images" | "build-cache") => {
   );
   actionLoading.value = `prune:${type}`;
   try {
-    if (type === "images") await Api.pruneContainerImages();
+    if (type === "images") await Api.pruneContainerImages(true);
     else await Api.pruneContainerBuildCache();
     ElMessage.success(
       t("container.notifications.cleanupCompleted", undefined, {
