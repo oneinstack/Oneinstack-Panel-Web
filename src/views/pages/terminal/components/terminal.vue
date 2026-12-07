@@ -160,13 +160,14 @@
         </div>
       </div>
     </div>
+    <PanelPasswordPrompt ref="passwordPrompt" />
   </section>
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { ElMessage, ElMessageBox } from 'element-plus'
-import 'element-plus/es/components/message-box/style/css'
+import { computed, nextTick, onBeforeUnmount, onDeactivated, onMounted, ref, watch } from 'vue'
+import { ElMessage } from 'element-plus'
+import PanelPasswordPrompt from '../../software/components/PanelPasswordPrompt.vue'
 import {
   CopyDocument,
   Delete,
@@ -482,26 +483,28 @@ const destroyTerminal = () => {
   resetTerminalState()
 }
 
+const passwordPrompt = ref<InstanceType<typeof PanelPasswordPrompt>>()
+let connectionAttempt = 0
+onDeactivated(() => { connectionAttempt++; passwordPrompt.value?.cancel(); if (connectionState.value === 'connecting') { connecting.value = false; connectionState.value = 'disconnected'; socket?.close() } })
 const connectTerminal = async () => {
   if (!canUseTerminal.value) return
   if (connecting.value || connectionState.value === 'connected') return
+  const attempt = ++connectionAttempt
   connecting.value = true
   connectionState.value = 'connecting'
   try {
-    const { value: password } = await ElMessageBox.prompt(
-      t('terminal.passwordPromptMessage', 'The terminal runs as an isolated low-privilege user. Enter the current administrator password to complete secondary authentication.'),
-      t('terminal.passwordPromptTitle', 'Start secure terminal session'),
-      {
-        inputType: 'password',
-        inputPlaceholder: t('terminal.adminPassword', 'Administrator password'),
-        confirmButtonText: t('terminal.authenticateAndConnect', 'Authenticate and connect'),
-        cancelButtonText: t('common.cancel', 'Cancel'),
-        inputValidator: value => Boolean(value) || t('terminal.passwordRequired', 'Enter password')
-      }
-    )
-    if (disposed) return
+    const password = await passwordPrompt.value?.open({
+      title: t('terminal.passwordPromptTitle', 'Start secure terminal session'),
+      message: t('terminal.passwordPromptMessage', 'The terminal runs as an isolated low-privilege user. Enter the current administrator password to complete secondary authentication.'),
+      placeholder: t('terminal.adminPassword', 'Administrator password'),
+      requiredMessage: t('terminal.passwordRequired', 'Enter password'),
+      confirmText: t('terminal.authenticateAndConnect', 'Authenticate and connect'),
+      cancelText: t('common.cancel', 'Cancel')
+    })
+    if (!password) throw new Error('cancel')
+    if (disposed || attempt !== connectionAttempt) return
     const { data } = await Api.createTerminalTicket({ password })
-    if (disposed) return
+    if (disposed || attempt !== connectionAttempt) return
     const apiBase = new URL(System.env.API || '/v1', window.location.origin)
     if (apiBase.origin !== window.location.origin) {
       throw new Error(t('terminal.sameOriginOnly', 'Terminal only allows same-origin connections'))
@@ -516,7 +519,7 @@ const connectTerminal = async () => {
     }
     destroyTerminal()
     await initializeTerminal()
-    if (disposed) return
+    if (disposed || attempt !== connectionAttempt) return
     const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
     const apiPath = apiBase.pathname.replace(/\/$/, '')
     const url = `${protocol}//${window.location.host}${apiPath}/ssh/open?ticket=${encodeURIComponent(data.ticket)}`
@@ -571,6 +574,7 @@ const connectTerminal = async () => {
       void loadStatus()
     }
   } catch {
+    if (attempt !== connectionAttempt || disposed) return
     connecting.value = false
     connectionState.value = 'disconnected'
     destroyTerminal()
@@ -667,6 +671,8 @@ onMounted(async () => {
 
 onBeforeUnmount(() => {
   disposed = true
+  connectionAttempt++
+  passwordPrompt.value?.cancel()
   document.removeEventListener('fullscreenchange', handleFullscreenChange)
   if (statusTimer !== undefined) window.clearInterval(statusTimer)
   if (handshakeTimer !== undefined) window.clearTimeout(handshakeTimer)

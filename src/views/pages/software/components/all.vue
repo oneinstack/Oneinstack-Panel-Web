@@ -34,6 +34,9 @@ interface ComponentServiceStatus {
   installed: boolean
   recordedVersion?: string
   runtimeVersion?: string
+  binaryPath?: string
+  runtimeOwnership?: string
+  managedRecordMismatch?: boolean
   packageSource?: string
   protectionWarning?: string
   state: 'not_installed' | 'running' | 'stopped' | 'failed' | 'transitioning' | 'unknown'
@@ -1255,6 +1258,10 @@ watch(
               </div>
             </div>
 
+            <p v-if="serviceStatus(item)?.binaryPath" class="tip" style="overflow-wrap:anywhere">
+              {{ serviceStatus(item)?.runtimeOwnership === 'external' ? '外部服务' : '组件服务' }} · {{ serviceStatus(item)?.serviceName }} · {{ serviceStatus(item)?.binaryPath }}
+            </p>
+            <el-alert v-if="item.containerInstanceCount" :title="`检测到 ${item.containerInstanceCount} 个运行中的容器实例；宿主机组件安装状态单独展示，请确认是否仍需安装。`" type="info" :closable="false" show-icon class="security-warning" />
             <el-alert
               v-if="item.securityWarning"
               :title="item.securityWarning"

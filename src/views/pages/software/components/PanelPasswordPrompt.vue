@@ -51,6 +51,7 @@ const confirm = () => {
 const cancel = () => finish(null)
 
 const handleClosed = () => {
+  if (visible.value) return
   if (resolvePrompt) finish(null)
   clearPassword()
 }
@@ -71,7 +72,7 @@ onBeforeUnmount(() => {
   clearPassword()
 })
 
-defineExpose({ open })
+defineExpose({ open, cancel })
 </script>
 
 <template>
@@ -82,7 +83,10 @@ defineExpose({ open })
     destroy-on-close
     :title="options.title"
     :close-on-click-modal="false"
+    :close-on-press-escape="true"
+    :show-close="true"
     @opened="passwordInput?.focus()"
+    :before-close="cancel"
     @closed="handleClosed"
   >
     <form autocomplete="off" @submit.prevent="confirm">
