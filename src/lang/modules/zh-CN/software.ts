@@ -1,4 +1,7 @@
 export default {
+  configureSshProtection: '确认配置 SSH 防护',
+  phpRuntime: 'PHP 运行时',
+  installParallelPhp: '并行安装 PHP',
   advice: {
     effective: '该版本实际生效 {value} {unit}，安装预览将采用此值。',
     "title": "本机安装建议",

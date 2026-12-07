@@ -1,4 +1,7 @@
 export default {
+  configureSshProtection: 'Configure SSH protection',
+  phpRuntime: 'PHP runtime',
+  installParallelPhp: 'Install parallel PHP',
   advice: {
     effective: 'This version will apply {value} {unit}. The installation preview uses this value.',
     "title": "Host installation advice",

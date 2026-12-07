@@ -34,6 +34,8 @@ interface ComponentServiceStatus {
   installed: boolean
   recordedVersion?: string
   runtimeVersion?: string
+  packageSource?: string
+  protectionWarning?: string
   state: 'not_installed' | 'running' | 'stopped' | 'failed' | 'transitioning' | 'unknown'
   activeState?: string
   subState?: string
@@ -210,6 +212,14 @@ const shouldShowInstallFailure = (item: any) => {
 
 const statusBadge = (item: any) => {
   if (activeTask(item)) return null
+  if (isExternalService(item)) {
+    const status = serviceStatus(item)
+    const failed = status?.state === 'failed'
+    return {
+      text: t('software.externalInstalled', '外部安装') + (failed ? ` · ${serviceStateLabel(status)}` : ''),
+      className: failed ? 'error' : 'success'
+    }
+  }
   if (item.hostInstallation?.source === 'external') {
     return { text: t('software.externalInstalled', '外部安装'), className: 'success' }
   }
@@ -255,6 +265,7 @@ const taskStatusLabel = (task?: SoftwareTask) => {
 }
 
 const serviceStatus = (item: any) => serviceStatuses.value[item.key]
+const isExternalService = (item: any) => serviceStatus(item)?.packageSource === 'external'
 const isInstalled = (item: any) =>
   item.installed === true || serviceStatus(item)?.installed === true
 
@@ -421,7 +432,7 @@ const handleConfigurationTaskCreated = (result: any) => {
   softwareTaskStore.acceptCreated(result, {
     key: result.softwareKey,
     version: result.version,
-    action: 'configure'
+    action: result.operation || 'configure'
   })
   if (canReadSoftwareTask.value) {
     taskDrawer.taskId = result.taskId
@@ -1090,6 +1101,26 @@ const handleUpgrade = async (item: any) => {
   await openUpgradeForm(item, recommendedVersion(item))
 }
 
+const handlePHPMaintenance = async (action: 'upgrade' | 'uninstall', configuration: any) => {
+  const item = props.list.find((candidate: any) => candidate.key === 'php')
+  const version = String(configuration.softwareVersion || '')
+  if (!item || !version) return
+  const selected = { ...item, install_version: version }
+  if (action === 'uninstall') {
+    await handleUninstall(selected)
+    return
+  }
+  if (!canUpdateSoftware.value) return
+  const line = version.split('.').slice(0, 2).join('.') + '.'
+  selected.versions = getInstallVersions(item).filter((value: string) => value.startsWith(line))
+  const installed = new Map((configuration.installParameters || []).map((field: any) => [field.key, field.value]))
+  selected.params = parseParams(item.params).map((field: any) => installed.has(field.key) ? { ...field, default: installed.get(field.key) } : field)
+  configDrawer.show = false
+  const recommended = String(recommendedVersion(item) || '')
+  selected.recommendedVersion = recommended.startsWith(line) ? recommended : selected.versions[0] || version
+  await openUpgradeForm(selected, selected.recommendedVersion)
+}
+
 watch(() => route.path, () => {
   clearSecretFields()
   drawer.show = false
@@ -1232,6 +1263,18 @@ watch(
               show-icon
               class="security-warning"
             />
+            <el-alert
+              v-if="serviceStatus(item)?.protectionWarning"
+              :title="serviceStatus(item)?.protectionWarning"
+              type="warning"
+              :closable="false"
+              show-icon
+              class="security-warning"
+            >
+              <template v-if="item.key === 'fail2ban' && canUpdateSoftware && !activeTask(item)" #default>
+                <el-button type="primary" link :disabled="submitting" @click="openInstallForm(item, item.install_version || '', 'upgrade'); installForm.value['enable-sshd-jail'] = 'true'">{{ t('software.configureSshProtection') }}</el-button>
+              </template>
+            </el-alert>
 
             <el-progress
               v-if="activeTask(item) && canReadSoftwareTask"
@@ -1326,13 +1369,13 @@ watch(
 
             <div class="below">
               <div class="version-info">
-                <template v-if="item.hostInstallation?.source === 'external'">
-                  {{ item.runtimeVersion || t('software.externalVersionUnknown', '运行版本未确认') }}
+                <template v-if="item.hostInstallation?.source === 'external' || isExternalService(item)">
+                  {{ serviceStatus(item)?.runtimeVersion || item.runtimeVersion || t('software.externalVersionUnknown', '运行版本未确认') }}
                 </template>
                 <template v-else-if="hasUnverifiedInstallResidue(item)">{{ t('software.installResidueUnverified', 'Host resources need ownership verification') }}</template>
                 <template v-else-if="!isInstalled(item)">{{ t('software.notInstalled', 'Not installed') }}</template>
                 <template v-else>
-                  {{ t('software.installedVersion', 'Installed version: {version}', { version: item.install_version || item.versions?.[0] }) }}
+                  {{ t('software.installedVersion', 'Installed version: {version}', { version: serviceStatus(item) ? (serviceStatus(item)?.runtimeVersion || t('software.externalVersionUnknown', '运行版本未确认')) : (item.runtimeVersion || item.install_version || t('software.externalVersionUnknown', '运行版本未确认')) }) }}
                   <span v-if="item.port !== undefined && item.port !== null && item.port !== ''">
                     · {{ t('software.servicePort', 'Service port: {port}', { port: item.port }) }}
                   </span>
@@ -1348,12 +1391,13 @@ watch(
                 >
                   {{ t('software.viewProgress', 'View progress') }}
                 </button>
-                <template v-else-if="!activeTask(item) && item.hostInstallation?.source === 'external'">
-                  <el-button v-if="canReadContainers" link type="primary" @click="System.router.push('/container')">
+                <template v-else-if="!activeTask(item) && (item.hostInstallation?.source === 'external' || isExternalService(item))">
+                  <el-button v-if="item.hostInstallation?.source === 'external' && canReadContainers" link type="primary" @click="System.router.push('/container')">
                     {{ t('software.manageExternalDocker', '容器管理') }}
                   </el-button>
                 </template>
                 <template v-else-if="!activeTask(item) && isInstalled(item)">
+                  <button v-if="item.key === 'php' && !isScriptAdopted(item) && canInstallSoftware" type="button" class="btn" :disabled="item.installable === false || submitting" @click="openInstallForm(item); installForm.value['parallel-runtime'] = 'true'">{{ t('software.installParallelPhp') }}</button>
                   <button
                     v-if="isScriptAdopted(item) && item.component === 'nginx' && canReadSoftware && canUpdateSoftware"
                     type="button"
@@ -1479,6 +1523,10 @@ watch(
       :component="configDrawer.component"
       :can-read="canReadSoftwareServiceConfig"
       :can-write="canWriteSoftwareServiceConfig"
+      :can-control="canManageSoftwareService"
+      :can-upgrade="canUpdateSoftware"
+      :can-uninstall="canUninstallSoftware"
+      @php-maintenance="handlePHPMaintenance"
       @task-created="handleConfigurationTaskCreated"
     />
     <panel-password-prompt ref="passwordPrompt" />

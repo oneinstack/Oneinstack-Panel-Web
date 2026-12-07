@@ -10,6 +10,7 @@ import {
   createOperationPreview,
   executeOperationPreview,
   isOperationCancelled,
+  submitOperation,
   type OperationPreview
 } from '@/utils/operationPreview'
 import i18n from '@/lang'
@@ -30,6 +31,7 @@ interface ConfigurationField {
 interface ComponentConfiguration {
   component: string
   softwareKey: string
+  softwareVersion?: string
   displayName: string
   revision: string
   applyMode: 'reload' | 'restart'
@@ -43,6 +45,7 @@ interface ComponentConfiguration {
     type: string
     secret?: boolean
     credentialConfigured?: boolean
+    value?: string
   }>
 }
 
@@ -87,6 +90,9 @@ const props = withDefaults(defineProps<{
   component: string
   canRead?: boolean
   canWrite?: boolean
+  canControl?: boolean
+  canUpgrade?: boolean
+  canUninstall?: boolean
 }>(), {
   canRead: true,
   canWrite: true
@@ -95,9 +101,13 @@ const props = withDefaults(defineProps<{
 const emit = defineEmits<{
   (event: 'update:modelValue', value: boolean): void
   (event: 'task-created', result: any): void
+  (event: 'php-maintenance', action: 'upgrade' | 'uninstall', configuration: ComponentConfiguration): void
 }>()
 
 const loading = ref(false)
+const phpRuntimeVersion = ref('')
+const phpRuntimeOptions = ref<Array<{ version: string; backend: string; ready: boolean }>>([])
+let configurationRequest = 0
 const previewing = ref(false)
 const applying = ref(false)
 const historyLoading = ref(false)
@@ -327,40 +337,52 @@ const hydrateValues = (current: ComponentConfiguration) => {
 const load = async () => {
   if (!props.component || !props.canRead) return
   loading.value = true
+  configuration.value = undefined
+  preview.value = undefined
+  history.value = []
+  const request = ++configurationRequest
   try {
-    const { data } = await Api.getComponentServiceConfiguration(props.component)
+    const { data } = await Api.getComponentServiceConfiguration(props.component, props.component === 'php' ? phpRuntimeVersion.value : undefined)
+    if (request !== configurationRequest || !props.modelValue) return
     configuration.value = data as ComponentConfiguration
     hydrateValues(configuration.value)
     void loadHistory().catch(() => undefined)
     if (props.component === 'clamav') void loadServiceLog()
   } finally {
-    loading.value = false
+    if (request === configurationRequest) loading.value = false
   }
 }
 
 const loadHistory = async () => {
-  if (!props.component || !props.canRead || historyLoading.value) return
+  if (!props.component || !props.canRead) return
+  const request = configurationRequest
   historyLoading.value = true
   try {
     const { data } = await Api.getComponentServiceConfigurationHistory(props.component, {
       page: 1,
-      pageSize: 10
+      pageSize: 10,
+      version: props.component === 'php' ? phpRuntimeVersion.value : undefined
     })
+    if (request !== configurationRequest || !props.modelValue) return
     history.value = (data?.items || []) as ConfigurationHistoryEntry[]
   } finally {
-    historyLoading.value = false
+    if (request === configurationRequest) historyLoading.value = false
   }
 }
 
 const buildPreview = async () => {
-  if (!props.canWrite || !configuration.value || previewing.value) return
+  if (!props.canWrite || loading.value || !configuration.value || previewing.value) return
   previewing.value = true
+  const request = configurationRequest
   try {
-    preview.value = await createOperationPreview('software.configure', {
+    const result = await createOperationPreview('software.configure', {
       component: props.component,
+      version: props.component === 'php' ? phpRuntimeVersion.value : undefined,
       revision: configuration.value.revision,
       values: toPayload()
     })
+    if (request !== configurationRequest || !props.modelValue) return
+    preview.value = result
     previewOrigin.value = 'update'
     if (!changeCount.value) {
       ElMessage.info(t('software.config.noChanges', 'Configuration has no changes'))
@@ -391,14 +413,40 @@ const apply = async () => {
   }
 }
 
-const restoreHistory = async (entry: ConfigurationHistoryEntry) => {
-  if (!props.canWrite || entry.status !== 'succeeded' || restoringId.value) return
-  restoringId.value = entry.id
+const controlPHP = async (action: 'start' | 'stop' | 'restart' | 'reload') => {
+  if (!props.canControl || props.component !== 'php' || !configuration.value || loading.value || applying.value) return
+  const request = configurationRequest
+  applying.value = true
   try {
-    preview.value = await createOperationPreview('software.configure', {
+    const { data } = await submitOperation('software.service_action', {
+      component: 'php', version: configuration.value.softwareVersion || phpRuntimeVersion.value, action
+    }, { forceConfirm: true, isCurrent: () => request === configurationRequest && props.modelValue })
+    const task = data?.task || data
+    if (!task?.taskId) throw new Error(t('software.config.taskCreateFailed', 'Task was not created'))
+    emit('task-created', task)
+    visible.value = false
+  } catch (error: any) {
+    if (!isOperationCancelled(error)) ElMessage.error(errorMessage(error))
+  } finally { applying.value = false }
+}
+
+const maintainPHP = (action: 'upgrade' | 'uninstall') => {
+  if (!configuration.value || loading.value || applying.value || (action === 'upgrade' ? !props.canUpgrade : !props.canUninstall)) return
+  emit('php-maintenance', action, configuration.value)
+}
+
+const restoreHistory = async (entry: ConfigurationHistoryEntry) => {
+  if (!props.canWrite || loading.value || !configuration.value || entry.status !== 'succeeded' || restoringId.value) return
+  restoringId.value = entry.id
+  const request = configurationRequest
+  try {
+    const result = await createOperationPreview('software.configure', {
       component: props.component,
+      version: props.component === 'php' ? phpRuntimeVersion.value : undefined,
       restoreFromHistoryId: entry.id
     })
+    if (request !== configurationRequest || !props.modelValue) return
+    preview.value = result
     previewOrigin.value = 'restore'
     if (!changeCount.value) {
       ElMessage.info(t('software.config.sameAsHistory', 'Current configuration already matches this history version'))
@@ -429,11 +477,25 @@ const handleOperationError = async (error: any) => {
 
 watch(
   () => [props.modelValue, props.component],
-  ([isVisible], previous) => {
+  async ([isVisible], previous) => {
+    const request = ++configurationRequest
     if (!isVisible || previous?.[1] !== props.component) clearRevealedCredentials()
-    if (isVisible && props.component) {
-      void load().catch(() => undefined)
+    preview.value = undefined
+    configuration.value = undefined
+    history.value = []
+    historyLoading.value = false
+    phpRuntimeVersion.value = ''
+    phpRuntimeOptions.value = []
+    if (!isVisible || !props.component) return
+    if (props.component === 'php') {
+      try {
+        const { data } = await Api.getSoftwarePhpRuntimes()
+        if (request !== configurationRequest || !props.modelValue) return
+        phpRuntimeOptions.value = data || []
+        phpRuntimeVersion.value = phpRuntimeOptions.value[0]?.version || ''
+      } catch { if (request !== configurationRequest) return }
     }
+    void load().catch(() => undefined)
   },
   { immediate: true }
 )
@@ -462,6 +524,18 @@ onBeforeUnmount(clearRevealedCredentials)
     :close-disabled="applying"
     body-mode="compact"
   >
+    <el-form v-if="component === 'php' && phpRuntimeOptions.length" label-position="top">
+      <el-form-item :label="$t('software.phpRuntime')">
+        <el-select v-model="phpRuntimeVersion" :disabled="applying || previewing || !!restoringId" style="width:100%" @change="preview = undefined; load()">
+          <el-option v-for="runtime in phpRuntimeOptions" :key="runtime.version" :value="runtime.version" :label="`PHP ${runtime.version} · ${runtime.backend}`" />
+        </el-select>
+      </el-form-item>
+      <el-form-item v-if="configuration && !loading">
+        <el-button v-for="action in (['start', 'stop', 'restart', 'reload'] as const)" v-show="canControl" :key="action" :disabled="applying || previewing || !!restoringId" @click="controlPHP(action)">{{ $t(`software.actionLabels.${action}`) }}</el-button>
+        <el-button v-if="canUpgrade" :disabled="applying || previewing || !!restoringId" @click="maintainPHP('upgrade')">{{ $t('software.upgrade') }}</el-button>
+        <el-button v-if="canUninstall" type="danger" plain :disabled="applying || previewing || !!restoringId" @click="maintainPHP('uninstall')">{{ $t('software.uninstall') }}</el-button>
+      </el-form-item>
+    </el-form>
     <div v-if="loading" class="drawer-loading">
       <div class="drawer-loading__shell">
         <el-skeleton :rows="6" animated />

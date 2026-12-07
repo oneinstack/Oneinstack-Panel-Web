@@ -23,6 +23,7 @@ export interface InstallAdvice {
 }
 
 export const softwareApi = {
+  getSoftwarePhpRuntimes: () => http.get('/soft/php-runtimes'),
   getInstallAdvice: (request: { key: string; version: string; installDir: string; dataDir: string; values: Record<string,string> }) =>
     http.post<{ data: InstallAdvice }>("/soft/install/advice", request, { silentError: true }),
   /** 获取软件列表 */
@@ -69,13 +70,13 @@ export const softwareApi = {
   /** 创建组件服务启动、停止、重启或重载任务 */
   runComponentServiceAction: (
     component: string,
-    obj: { action: "start" | "stop" | "restart" | "reload" },
+    obj: { action: "start" | "stop" | "restart" | "reload"; version?: string },
   ) => {
     return http.post(`/soft/services/${component}/actions`, obj);
   },
   /** 读取组件的结构化受管配置 */
-  getComponentServiceConfiguration: (component: string) => {
-    return http.get(`/soft/services/${component}/config`);
+  getComponentServiceConfiguration: (component: string, version?: string) => {
+    return http.get(`/soft/services/${component}/config`, version ? { version } : undefined);
   },
   /** 直接读取受管 ClamAV 服务日志，区别于历史软件任务日志 */
   getComponentServiceLog: (component: string, source: 'clamd' | 'freshclam') => {
@@ -95,7 +96,7 @@ export const softwareApi = {
   /** 获取组件配置发布历史 */
   getComponentServiceConfigurationHistory: (
     component: string,
-    obj?: { page?: number; pageSize?: number },
+    obj?: { page?: number; pageSize?: number; version?: string },
   ) => {
     return http.get(`/soft/services/${component}/config/history`, obj);
   },
