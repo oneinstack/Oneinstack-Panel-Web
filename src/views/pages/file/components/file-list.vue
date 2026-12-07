@@ -41,6 +41,7 @@ import {
   FormInstance,
   UploadFile,
   UploadInstance,
+  type UploadRequestOptions,
 } from "element-plus";
 import {
   computed,
@@ -582,11 +583,13 @@ const conf = reactive({
   favorites: [] as FavoriteItem[],
   favoritesLoading: false,
   capacity: null as any,
+  chunkUploadMaxBytes: 1 << 30,
   rootPath: "/",
   loading: false,
   getCapacity: async () => {
     const { data } = await Api.getFileCapacity();
     conf.capacity = data.capacity;
+ conf.chunkUploadMaxBytes = data.chunkUploadMaxBytes || (1 << 30);
     conf.rootPath = data.rootPath || "/";
   },
   getFileList: async (refresh = false) => {
@@ -1164,6 +1167,13 @@ const conf = reactive({
         share: "share",
       };
       if (!requireFilePermission(permissionMap[type])) return;
+      if (type === 'share' && row.isDir) {
+        if (!requireFilePermission('archive')) return;
+        await ElMessageBox.confirm('目录需先打包为 ZIP。压缩任务完成后，可分享生成的 ZIP 文件。', '目录分享', { confirmButtonText: '压缩为 ZIP', cancelButtonText: t('common.cancel', '取消') });
+        await conf.operationDialog.open('archive', row);
+        conf.operationDialog.value = `${row.name}.zip`;
+        return;
+      }
       if (type === "rename" && !(await ensurePathMutationAllowed(row, "rename")))
         return;
       conf.operationDialog.type = type;
@@ -1348,12 +1358,42 @@ const conf = reactive({
   },
   upload: {
     instance: useTemplateRef<UploadInstance>("uploadRef"),
-    onChange: ({ status, response: res }: UploadFile) => {
-      if (status === "success") ElMessage.success((res as any).data);
-      else if (status === "fail") ElMessage.error((res as any).data);
+    request: async (options: UploadRequestOptions) => {
+      const file = options.file;
+      if (file.size > conf.chunkUploadMaxBytes) throw new Error(`文件超过上传上限 ${formatBytes(conf.chunkUploadMaxBytes)}`);
+      const path = conf.fileDialog.row.path;
+      const key = `oneinstack-upload:${path}:${file.name}:${file.size}:${file.lastModified}`;
+      let uploadId = sessionStorage.getItem(key) || '';
+      let offset = 0;
+      let complete = false;
+      do {
+        const form = new FormData();
+        form.set('path', path); form.set('name', file.name); form.set('size', String(file.size));
+        form.set('offset', String(offset)); form.set('uploadId', uploadId);
+        if (uploadId && offset < file.size) form.set('file', file.slice(offset, offset + (8 << 20)), file.name);
+        let response;
+        try { response = await Api.uploadFileChunk(form); }
+        catch (error) {
+          if (error instanceof HttpRequestError && error.status === 404 && uploadId) {
+            sessionStorage.removeItem(key); uploadId = ''; offset = 0; continue;
+          }
+          throw error;
+        }
+        const { data } = response;
+        uploadId = data.uploadId; sessionStorage.setItem(key, uploadId);
+        if (data.offset < offset || data.offset > file.size) throw new Error('上传进度无效，请重新选择文件');
+        offset = data.offset; complete = data.complete;
+        options.onProgress({ percent: file.size ? offset / file.size * 100 : 100 } as any);
+      } while (!complete);
+      sessionStorage.removeItem(key);
+      await Api.cancelFileUpload({ uploadId, path, name: file.name }).catch(() => undefined);
+      return { data: '上传完成' };
+    },
+    onChange: ({ status }: UploadFile) => {
+      if (status === "success") ElMessage.success(t('file.uploadCompleted', '上传完成'));
+      else if (status === "fail") { ElMessage.error('上传未完成；确认大小和剩余空间后，重新选择同一文件可续传。'); return; }
       else return;
       conf.refresh();
-      conf.fileDialog.close();
     },
     handleOpenDialog: () => {
       if (conf.path.length === 1)
@@ -1461,7 +1501,7 @@ const hasRowMoreMenu = (row: any) =>
   rowInlineActionKeys(row).length > rowInlineActionLimit ||
   (!row?.isDir && canFilePermission("read")) ||
   canFilePermission("read") ||
-  (!row?.isDir && canFilePermission("share")) ||
+  (canFilePermission("share") && (!row?.isDir || canFilePermission("archive"))) ||
   canFilePermission("modify") ||
   canFilePermission("archive") ||
   canFilePermission("read");
@@ -2027,7 +2067,7 @@ const archiveTaskRunningCount = computed(
                     }}
                   </el-dropdown-item>
                   <el-dropdown-item
-                    v-if="!row.isDir && canFilePermission('share')"
+                    v-if="canFilePermission('share') && (!row.isDir || canFilePermission('archive'))"
                     @click="conf.operationDialog.open('share', row)"
                   >
                     <el-icon><Share /></el-icon
@@ -2211,7 +2251,7 @@ const archiveTaskRunningCount = computed(
                   }}
                 </el-dropdown-item>
                 <el-dropdown-item
-                  v-if="!row.isDir && canFilePermission('share')"
+                  v-if="canFilePermission('share') && (!row.isDir || canFilePermission('archive'))"
                   @click="conf.operationDialog.open('share', row)"
                 >
                   <el-icon><Share /></el-icon
@@ -2418,7 +2458,8 @@ const archiveTaskRunningCount = computed(
             :with-credentials="true"
             :auto-upload="false"
             multiple
-            :action="`${System.env.API}/ftp/upload`"
+            :action="`${System.env.API}/ftp/upload/chunk`"
+            :http-request="conf.upload.request"
             :on-change="conf.upload.onChange"
           >
             <div class="el-upload__text">

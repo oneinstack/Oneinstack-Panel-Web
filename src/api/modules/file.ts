@@ -62,6 +62,8 @@ export const fileApi = {
   createFile: (obj: any) => {
     return http.post("/ftp/create", obj);
   },
+  uploadFileChunk: (data: FormData) => http.post('/ftp/upload/chunk', data, { headers: { 'Content-Type': undefined } }),
+  cancelFileUpload: (data: { uploadId: string; path: string; name: string }) => http.post('/ftp/upload/cancel', data, { silentError: true }),
   /** 删除文件或文件夹 */
   deleteFile: (obj: any) => {
     return http.post("/ftp/delete", obj);
