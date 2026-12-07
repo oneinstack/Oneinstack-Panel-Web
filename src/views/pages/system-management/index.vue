@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, markRaw, onMounted, reactive, ref } from 'vue'
+import { computed, markRaw, onMounted, onBeforeUnmount, onActivated, onDeactivated, reactive, ref } from 'vue'
 import { Refresh } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
 import CustomDrawer from '@/components/custom-drawer.vue'
@@ -14,6 +14,7 @@ import { formatBytes } from '@/utils/fileSize'
 import i18n from '@/lang'
 import type { ColumnItem } from '@/components/custom-table.vue'
 import { hasOperationAccess } from '@/utils/access'
+import { submitOperation } from '@/utils/operationPreview'
 import SystemManagementTabs from './components/system-management-tabs.vue'
 import ProcessManagementSection from './components/process-management-section.vue'
 import SshConfigSection from './components/ssh-config-section.vue'
@@ -28,6 +29,39 @@ const t = (key: string, fallback?: string, params?: Record<string, any>) => {
   return value && value !== key ? value : fallback || key
 }
 
+const processActionLoading = ref(false)
+const processTask = ref<any>(null)
+let processPageAlive = true
+onBeforeUnmount(() => { processPageAlive = false })
+onDeactivated(() => { processPageAlive = false })
+onActivated(() => { processPageAlive = true })
+const processControlSupported = ref(false)
+const processControlReason = ref('')
+const canControlProcesses = computed(() => hasOperationAccess('process', 'terminate') && processControlSupported.value)
+const terminateProcess = async (row: SystemProcessItem, tree = false, force = false) => {
+  if (!canControlProcesses.value || processActionLoading.value) return
+  const pid = row.pid, createTime = row.createTime
+  processActionLoading.value = true
+  try {
+    const { data } = await submitOperation('process.terminate', { pid, createTime, tree, force }, { forceConfirm: true, isCurrent: () => processPageAlive && activeTabKey.value === 'processes' && processes.value.some(item => item.pid === pid && item.createTime === createTime) })
+    if (data.status === 'skipped') { ElMessage.warning('另一个进程任务正在执行，请稍后重试'); return }
+    processTask.value = { id: data.taskId, status: data.status, output: '正在确认进程退出' }
+    for (let attempt = 0; processPageAlive && attempt < 30; attempt++) {
+      const response = await Api.getSystemProcessTask(data.taskId)
+      if (!processPageAlive) return
+      processTask.value = response.data
+      if (response.data.status !== 'running') break
+      await new Promise(resolve => window.setTimeout(resolve, 300))
+    }
+    if (processPageAlive) {
+      if (processTask.value?.status === 'success') ElMessage.success('已确认预览中的进程退出')
+      else if (processTask.value?.status === 'failed' || processTask.value?.status === 'timeout') ElMessage.warning(processTask.value.output || '任务未完成，请查看结果并刷新')
+      await loadProcesses()
+    }
+  } catch (error: any) {
+    if (!['cancel','close','OPERATION_CANCELLED'].includes(error?.code || error)) processError.value = getErrorMessage(error,'进程操作未完成')
+  } finally { processActionLoading.value = false }
+}
 const processLoading = ref(false)
 const processError = ref('')
 const diskLoading = ref(false)
@@ -113,7 +147,7 @@ const processColumns = computed<ColumnItem<SystemProcessItem>[]>(() => [
   { prop: 'cpuPercent', label: 'CPU', minWidth: 110, slot: 'cpuPercent' },
   { prop: 'memoryRss', label: t('home.memory'), minWidth: 130, slot: 'memoryRss' },
   { prop: 'createTime', label: t('systemManagement.startTime'), minWidth: 176, slot: 'createTime' },
-  { prop: 'actionColumn', label: t('common.action'), width: 120, fixed: 'right', slot: 'actionColumn', className: 'table-action-column' }
+  { prop: 'actionColumn', label: t('common.action'), width: 310, fixed: 'right', slot: 'actionColumn', className: 'table-action-column' }
 ])
 const diskColumns = computed<ColumnItem<SystemDiskDevice>[]>(() => [
   { prop: 'device', label: t('systemManagement.device'), minWidth: 150 },
@@ -216,6 +250,8 @@ const loadProcesses = async () => {
     })
     processes.value = Array.isArray(data?.items) ? data.items : []
     processTotal.value = Number(data?.total || 0)
+    processControlSupported.value = data?.controlSupported === true
+    processControlReason.value = data?.controlReason || ''
   } catch (error: any) {
     processError.value = getErrorMessage(error, t('systemManagement.processListFailed', '获取进程列表失败'))
   } finally {
@@ -362,6 +398,11 @@ onMounted(() => {
         :on-reset="resetProcessFilters"
         :on-refresh="loadProcesses"
         :on-open-detail="openProcessDetail"
+        :can-control="canControlProcesses"
+        :control-reason="processControlReason"
+        :action-loading="processActionLoading"
+        :task="processTask"
+        :on-terminate="terminateProcess"
         :on-page-change="loadProcesses"
         :on-page-size-change="handleProcessPageSizeChange"
         :process-status-label="processStatusLabel"

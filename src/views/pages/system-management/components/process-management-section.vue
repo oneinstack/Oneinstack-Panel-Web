@@ -18,6 +18,11 @@ interface ProcessFilters {
 }
 
 interface Props {
+  canControl: boolean
+  controlReason: string
+  actionLoading: boolean
+  task: any
+  onTerminate: (row: SystemProcessItem, tree?: boolean, force?: boolean) => void
   processError: string
   processLoading: boolean
   processFilters: ProcessFilters
@@ -56,6 +61,9 @@ defineProps<Props>()
       <template #title>{{ processError }}</template>
     </el-alert>
 
+    <el-alert v-if="controlReason" type="warning" :closable="false" :title="controlReason" />
+    <el-alert v-if="task" :title="`任务 #${task.id}：${task.status}`" :description="task.output" :type="task.status === 'success' ? 'success' : task.status === 'failed' ? 'warning' : 'info'" :closable="true" />
+    <el-alert type="info" :closable="false" title="结束操作需核对启动时间并预览确认。关键系统与受管服务进程受保护；服务重启、重载请使用软件管理中的服务控制。旧内核缺少 pidfd 时会明确拒绝操作。" />
     <div class="process-toolbar">
       <el-input
         v-model="processFilters.keyword"
@@ -96,6 +104,11 @@ defineProps<Props>()
       <template #createTime="{ row }">{{ formatDateTime(row.createTime) }}</template>
       <template #actionColumn="{ row }">
         <el-button link type="primary" :icon="View" @click.stop="onOpenDetail(row)">{{ $t('common.detail') }}</el-button>
+        <el-button v-if="canControl" link type="danger" :disabled="actionLoading || row.pid <= 2 || !row.createTime" @click.stop="onTerminate(row)">结束</el-button>
+        <el-dropdown v-if="canControl" :disabled="actionLoading || row.pid <= 2 || !row.createTime" @command="command => onTerminate(row, command !== 'force', command !== 'tree')">
+          <el-button link type="danger" :disabled="actionLoading || row.pid <= 2 || !row.createTime" @click.stop>更多结束选项</el-button>
+          <template #dropdown><el-dropdown-menu><el-dropdown-item command="tree">结束进程树（SIGTERM）</el-dropdown-item><el-dropdown-item command="force">强制结束（SIGKILL）</el-dropdown-item><el-dropdown-item command="force-tree">强制结束进程树</el-dropdown-item></el-dropdown-menu></template>
+        </el-dropdown>
       </template>
     </custom-table>
 

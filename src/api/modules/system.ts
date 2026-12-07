@@ -167,6 +167,7 @@ export const systemApi = {
     return http.get(`/sys/network/transactions/${transactionId}`);
   },
   /** 获取系统进程列表 */
+  getSystemProcessTask: (id: number) => http.get(`/sys/processes/tasks/${id}`),
   getSystemProcesses: (obj?: {
     offset?: number;
     limit?: number;

@@ -82,6 +82,8 @@ export interface SystemProcessDetail extends SystemProcessItem {
 }
 
 export interface SystemProcessListData {
+  controlSupported: boolean;
+  controlReason?: string;
   items: SystemProcessItem[];
   total: number;
   offset: number;
