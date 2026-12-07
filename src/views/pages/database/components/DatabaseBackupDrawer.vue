@@ -24,6 +24,8 @@ interface DatabaseBackup {
 }
 
 interface DatabaseTask {
+  databaseName?: string;
+  crossDatabase?: boolean;
   id: string;
   operation: "backup" | "restore";
   status: string;
@@ -70,6 +72,10 @@ const canRestoreDatabase = computed(() => props.canRestore)
 const canDeleteDatabaseBackup = computed(() => props.canDelete)
 
 const state = reactive({
+  restoreTargets: [] as DatabaseLibrary[],
+  restoreTargetId: 0,
+  targetLoading: false,
+  taskLibraryId: 0,
   activeTab: "backups",
   loading: false,
   submitting: false,
@@ -120,9 +126,25 @@ const backupColumns = computed<ColumnItem[]>(() => [
   },
 ]);
 
+let targetRequest = 0
+const loadRestoreTargets = async (name = '') => {
+  if (!props.modelValue || !props.library || !canRestoreDatabase.value) return
+  const request = ++targetRequest, sourceId = props.library.id
+  state.targetLoading = true
+  try {
+    const { data } = await Api.getDatabaseList({ type: 'mysql', page: 1, pageSize: 100, name })
+    if (request !== targetRequest || !props.modelValue || props.library?.id !== sourceId) return
+    const values = data?.data || []
+    state.restoreTargets = values.some((item: DatabaseLibrary) => item.id === sourceId) ? values : [props.library, ...values]
+  } finally { if (request === targetRequest) state.targetLoading = false }
+}
+const restoreTarget = computed(() => state.restoreTargets.find(item => item.id === state.restoreTargetId) || (state.restoreTargetId === props.library?.id ? props.library : null))
+
 const loadData = async (quiet = false) => {
   if (!props.library || !canReadDatabase.value) return;
   if (!quiet) state.loading = true;
+  const sourceId = props.library.id
+  const taskLibraryId = state.taskLibraryId || sourceId
   try {
     const [backupResponse, taskResponse] = await Promise.all([
       Api.getDatabaseBackups({
@@ -131,11 +153,12 @@ const loadData = async (quiet = false) => {
         pageSize: 100,
       }),
       Api.getDatabaseTasks({
-        libraryId: props.library.id,
+        libraryId: taskLibraryId,
         page: 1,
         pageSize: 100,
       }),
     ]);
+    if (!props.modelValue || props.library?.id !== sourceId || taskLibraryId !== (state.taskLibraryId || sourceId)) return
     state.backups = backupResponse.data.data || [];
     state.tasks = taskResponse.data.data || [];
     configurePolling();
@@ -181,6 +204,7 @@ const createBackup = async () => {
   state.submitting = true;
   try {
     await Api.createDatabaseBackup({ libraryId: props.library.id });
+    state.taskLibraryId = props.library.id;
     ElMessage.success(
       t("database.backup.backupTaskCreated", "Backup task created"),
     );
@@ -193,12 +217,17 @@ const createBackup = async () => {
 
 const restoreBackup = async (backup: DatabaseBackup) => {
   if (!props.library || !canRestoreDatabase.value) return;
+  const sourceId = props.library.id
+  const target = restoreTarget.value
+  if (!target) { ElMessage.warning('请选择恢复目标数据库'); return }
+  const targetId = target.id, targetName = target.name
+  const crossDatabase = targetId !== sourceId
   try {
     const { value } = await ElMessageBox.prompt(
       t(
         "database.backup.restoreConfirmMessage",
         'Restore will overwrite existing contents of database "{name}". The system creates a safety backup first. Enter the database name to confirm:',
-        { name: props.library.name },
+        { name: targetName },
       ),
       t("database.backup.restoreDatabase", "Restore database"),
       {
@@ -208,23 +237,28 @@ const restoreBackup = async (backup: DatabaseBackup) => {
           "Create safety backup and restore",
         ),
         cancelButtonText: t("common.cancel", "Cancel"),
-        inputPlaceholder: props.library.name,
+        inputPlaceholder: targetName,
         inputValidator: (value: string) =>
-          value === props.library?.name ||
+          value === targetName ||
           t(
             "database.backup.databaseNameMismatch",
             "Database name does not match",
           ),
       },
     );
-    await Api.restoreDatabaseBackup({
-      libraryId: props.library.id,
+    if (!props.modelValue || props.library?.id !== sourceId || state.restoreTargetId !== targetId) return
+    const { data } = await Api.restoreDatabaseBackup({
+      crossDatabase,
+      libraryId: targetId,
       backupId: backup.id,
       confirmName: value,
     });
     ElMessage.success(
       t("database.backup.restoreTaskCreated", "Restore task created"),
     );
+    if (!props.modelValue || props.library?.id !== sourceId) return
+    if (data?.mode === 'approval_pending') { ElMessage.info('恢复请求已提交审批'); return }
+    state.taskLibraryId = targetId
     state.activeTab = "tasks";
     await loadData(true);
   } catch (error: any) {
@@ -314,7 +348,14 @@ watch(
   async ([visible]) => {
     window.clearInterval(pollTimer);
     pollTimer = 0;
-    if (visible) await loadData();
+    targetRequest++
+    if (visible) {
+      state.restoreTargetId = props.library?.id || 0
+      state.taskLibraryId = props.library?.id || 0
+      state.restoreTargets = props.library ? [props.library] : []
+      state.tasks = []; state.backups = []
+      await Promise.all([loadData(), loadRestoreTargets()])
+    }
   },
 );
 
@@ -348,6 +389,14 @@ onBeforeUnmount(() => window.clearInterval(pollTimer));
       "
       style="margin-bottom: 16px"
     />
+    <el-form v-if="canRestoreDatabase" label-width="130px">
+      <el-form-item label="恢复目标数据库">
+        <el-select v-model="state.restoreTargetId" filterable remote :remote-method="loadRestoreTargets" :loading="state.targetLoading" :disabled="hasActiveTask || state.submitting" style="width: 100%">
+          <el-option v-for="item in state.restoreTargets" :key="item.id" :value="item.id" :label="`${item.name} · ${item.p_addr || ''}${item.id === library?.id ? '（原库）' : ''}`" />
+        </el-select>
+      </el-form-item>
+      <el-alert v-if="state.restoreTargetId && state.restoreTargetId !== library?.id" type="warning" :closable="false" title="跨库恢复将覆盖所选目标库，执行前自动创建目标库安全备份。目标库须有仅授权该库的专用账号；不会使用管理员账号导入。" />
+    </el-form>
     <div class="backup-toolbar">
       <el-button
         type="primary"

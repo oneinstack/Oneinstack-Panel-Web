@@ -25,6 +25,25 @@ const canTestRemote = computed(() => hasDatabaseButtonAccess('remote.test'))
 const canSyncRemote = computed(() => hasDatabaseButtonAccess('remote.sync'))
 const canDeleteRemote = computed(() => hasDatabaseButtonAccess('remote.delete'))
 
+const health = reactive<Record<number, { state: 'checking' | 'healthy' | 'failed'; message: string }>>({})
+const probeSequence: Record<number, number> = {}
+let listGeneration = 0
+const probeConnection = async (row: any, announce = false) => {
+  if (!canTestRemote.value) return
+  const sequence = (probeSequence[row.id] || 0) + 1
+  probeSequence[row.id] = sequence
+  health[row.id] = { state: 'checking', message: '' }
+  try {
+    await Api.testDatabaseConn({ ...row, password: '' }, true)
+    if (probeSequence[row.id] !== sequence) return
+    health[row.id] = { state: 'healthy', message: '最近一次探测成功' }
+    if (announce) ElMessage.success(t('database.remote.testSuccess', 'Connection test succeeded'))
+  } catch (error: any) {
+    if (probeSequence[row.id] !== sequence) return
+    health[row.id] = { state: 'failed', message: error?.message || '连接不可用，请编辑地址、端口或凭据后重新测试' }
+    if (announce) ElMessage.warning(health[row.id].message)
+  }
+}
 const conf: Record<string, any> = reactive({
   themeColor: {
     light: ['#F7911C'],
@@ -43,6 +62,7 @@ const conf: Record<string, any> = reactive({
       { prop: 'root', label: t('common.username', 'Username') },
       { prop: 'passwordConfigured', label: t('database.remote.passwordStatus', 'Password status') },
       { prop: 'remark', label: t('common.remark', 'Remark') },
+      ...(canTestRemote.value ? [{ prop: 'health', label: '连接健康', width: 130 }] : []),
       { prop: 'action', label: t('common.action', 'Action'), width: 360, fixed: 'right' }
     ]),
     getData: async () => {
@@ -54,7 +74,14 @@ const conf: Record<string, any> = reactive({
       conf.list.loading = true
       try {
         const { data } = await Api.getConnlist(conf.list.params)
-        conf.list.data = data
+        conf.list.data = data ?? []
+        // Bound concurrency so unreachable remote endpoints do not flood probes.
+        const rows = [...conf.list.data]
+        const generation = ++listGeneration
+        void Promise.all(Array.from({ length: Math.min(3, rows.length) }, async () => {
+          let row
+          while (generation === listGeneration && (row = rows.shift())) await probeConnection(row)
+        }))
       } finally {
         conf.list.loading = false
       }
@@ -71,8 +98,7 @@ const conf: Record<string, any> = reactive({
     },
     testData: async (row: any) => {
       if (!canTestRemote.value) return
-      await Api.testDatabaseConn({ ...row, password: '' })
-      ElMessage.success(t('database.remote.testSuccess', 'Connection test succeeded'))
+      await probeConnection(row, true)
     },
     deleteData: async (row: any) => {
       if (!canDeleteRemote.value) return
@@ -283,6 +309,11 @@ if (connectLocal && canCreateRemote.value) conf.drawer.open('add')
               </span>
               <span v-else>{{ t('database.remote.emptyNoPermission', '暂无可显示的远程数据库连接') }}</span>
             </div>
+          </template>
+          <template #health="{ row }">
+            <el-tooltip :content="health[row.id]?.message || '等待检测；状态来自实际连接探测'">
+              <el-tag :type="health[row.id]?.state === 'healthy' ? 'success' : health[row.id]?.state === 'failed' ? 'danger' : 'info'">{{ health[row.id]?.state === 'healthy' ? '可用' : health[row.id]?.state === 'failed' ? '异常，请编辑' : '检测中' }}</el-tag>
+            </el-tooltip>
           </template>
           <template #passwordConfigured="{ row }">
             <el-tag :type="row.passwordConfigured ? 'success' : 'info'">

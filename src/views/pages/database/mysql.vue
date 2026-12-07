@@ -38,6 +38,7 @@ const canRestoreDatabase = computed(() => hasDatabaseButtonAccess('mysql.restore
 const canDeleteDatabase = computed(() => hasDatabaseButtonAccess('mysql.delete'))
 const canManagePhpMyAdmin = computed(() => hasDatabaseButtonAccess('mysql.phpmyadmin'))
 const canCreateRemoteDatabase = computed(() => hasDatabaseButtonAccess('remote.create'))
+const canReadConnections = computed(() => hasDatabaseButtonAccess('remote.read'))
 const hasMoreActions = computed(() => canBackupDatabase.value || canDeleteDatabase.value)
 const phpMyAdminEntry = reactive({
   loading: true,
@@ -571,7 +572,7 @@ const handleMoreAction = async (command: string, row: any) => {
             <el-button type="primary" :disabled="showEnvironmentEmpty" @click="conf.drawer.open('add')">{{ t('database.addDatabase', '添加数据库') }}</el-button>
           </span>
         </el-tooltip>
-        <el-button v-if="canCreateRemoteDatabase" type="primary" @click="System.router.push('/database/remote?type=mysql')">{{ t('database.remoteDatabase', '远程数据库') }}</el-button>
+        <el-button v-if="canReadConnections" type="primary" @click="System.router.push('/database/remote?type=mysql')">{{ t('database.manageConnections', '连接管理与健康检查') }}</el-button>
         <el-button v-if="canManagePhpMyAdmin" :icon="DataAnalysis" @click="openPhpMyAdminPanel">
           phpMyAdmin
           <span

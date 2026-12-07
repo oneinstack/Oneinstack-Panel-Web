@@ -21,8 +21,8 @@ export const databaseApi = {
     return http.post("/storage/addconn", obj);
   },
   /** 测试数据库连接 */
-  testDatabaseConn: (obj: any) => {
-    return http.post("/storage/testconn", obj);
+  testDatabaseConn: (obj: any, silentError = false) => {
+    return http.post("/storage/testconn", obj, { silentError });
   },
   /** 同步远程服务器 */
   syncDatabaseConn: (obj: any) => {
@@ -85,6 +85,7 @@ export const databaseApi = {
   },
   /** 创建 MySQL 恢复任务 */
   restoreDatabaseBackup: (obj: {
+    crossDatabase?: boolean;
     libraryId: number;
     backupId: string;
     confirmName: string;
