@@ -1,7 +1,9 @@
 import http from "@/api";
 
 export const databaseApi = {
-  getPhpMyAdminEntry: () => http.get("/storage/phpmyadmin/entry"),
+  rebuildLocalDatabaseConnection: (type: 'mysql' | 'redis') =>
+    http.post('/storage/local/rebuild', { type, readLocalClientConfig: true }),
+  getPhpMyAdminEntry: () => http.get("/storage/phpmyadmin/entry", undefined, { silentError: true }),
   /** 获取数据库列表 */
   getDatabaseList: (obj: any) => {
     return http.post("/storage/liblist", obj);

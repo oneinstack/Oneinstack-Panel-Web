@@ -41,6 +41,9 @@ export default {
   more: 'More',
   quickManage: 'Quick manage',
   environment: {
+    rebuildLocal: "Rebuild local connection",
+    rebuildLocalSuccess: "The local connection is ready",
+    rebuildLocalConfirm: "Use credentials already saved by Panel. For MySQL, this may also read existing credentials from root's private local client configuration. Verify locally and save the connection encrypted. The database password will not be reset or returned.",
     connectLocalDatabase: "Connect local database",
     connectionMissingTitle: 'No available {name} connection detected',
     notInstalledTitle: '{name} is not installed and no remote database is connected',
@@ -55,6 +58,7 @@ export default {
     installSoftware: 'Install {name}'
   },
   phpMyAdmin: {
+    installFirst: "Install phpMyAdmin before using Quick manage",
     entryUnavailable: "phpMyAdmin entry is unavailable. Repair it from Software store and check the default site and PHP-FPM.",
     popupBlocked: "Allow pop-ups in your browser and try again.",
     quickTitle: 'phpMyAdmin quick management',

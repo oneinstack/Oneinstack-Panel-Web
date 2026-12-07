@@ -105,6 +105,7 @@ const handleTabClick = async (key: string | number | undefined) => {
 const showEnvironmentEmpty = computed(
   () => !conf.server.loading && conf.server.options.length === 0
 )
+const refreshAfterLocalRebuild = () => Promise.allSettled([parentConf.environment.getData(), conf.server.getOptions()])
 
 void Promise.allSettled([parentConf.environment.getData(), conf.server.getOptions()])
 </script>
@@ -158,6 +159,7 @@ void Promise.allSettled([parentConf.environment.getData(), conf.server.getOption
             type="redis"
             :installed="parentConf.environment.redis"
             :can-remote-create="canCreateRemoteDatabase"
+            @repaired="refreshAfterLocalRebuild"
           />
           <div v-else class="no-data">
             <img src="/static/images/empty.webp" alt="" />

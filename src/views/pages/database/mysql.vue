@@ -39,6 +39,20 @@ const canDeleteDatabase = computed(() => hasDatabaseButtonAccess('mysql.delete')
 const canManagePhpMyAdmin = computed(() => hasDatabaseButtonAccess('mysql.phpmyadmin'))
 const canCreateRemoteDatabase = computed(() => hasDatabaseButtonAccess('remote.create'))
 const hasMoreActions = computed(() => canBackupDatabase.value || canDeleteDatabase.value)
+const phpMyAdminEntry = reactive({
+  loading: true,
+  available: false,
+  refresh: async () => {
+    if (!canManagePhpMyAdmin.value) { phpMyAdminEntry.loading = false; return }
+    phpMyAdminEntry.loading = true
+    try {
+      await Api.getPhpMyAdminEntry()
+      phpMyAdminEntry.available = true
+    } catch {
+      phpMyAdminEntry.available = false
+    } finally { phpMyAdminEntry.loading = false }
+  }
+})
 
 const phpMyAdminCatalog = reactive({
   loading: true,
@@ -66,7 +80,7 @@ const webServerItem = computed(() =>
     ['webserver', 'openresty', 'apache', 'caddy'].includes(item.key) && item.installed
   )
 )
-const phpMyAdminInstalled = computed(() => phpMyAdminItem.value?.installed === true)
+const phpMyAdminInstalled = computed(() => phpMyAdminItem.value?.installed === true || phpMyAdminEntry.available)
 const phpMyAdminTask = computed(() => softwareTaskStore.activeForKey('phpmyadmin'))
 const phpMyAdminVersions = computed(() => (phpMyAdminItem.value?.versions ?? []) as string[])
 const phpMyAdminRecommendedVersion = computed(() => {
@@ -88,7 +102,7 @@ const phpMyAdminVersion = computed(() => phpMyAdminSelectedVersion.value || phpM
 const phpMyAdminDescription = computed(() => {
   if (phpMyAdminTask.value) return t('database.phpMyAdmin.taskRunning', 'The installation task is running in the background. Click to view realtime progress and logs.')
   if (phpMyAdminInstalled.value) {
-    return t('database.phpMyAdmin.installedDescription', 'Installed {version}. You can open it directly or enter management for a database.', { version: phpMyAdminItem.value.install_version || '' })
+    return t('database.phpMyAdmin.installedDescription', 'Installed {version}. You can open it directly or enter management for a database.', { version: phpMyAdminItem.value?.install_version || t('common.unknown', 'Unknown') })
   }
   if (!phpItem.value?.installed) return t('database.phpMyAdmin.phpRequired', 'Install the PHP runtime before installing phpMyAdmin.')
   if (!webServerItem.value) return t('database.phpMyAdmin.webServerRequired', 'Install Nginx, OpenResty, Apache, or Caddy before installing phpMyAdmin.')
@@ -232,6 +246,7 @@ const showEnvironmentEmpty = computed(() => {
   // whether the local server itself is managed by the Panel.
   return connectionState.data.length === 0
 })
+const refreshAfterLocalRebuild = () => Promise.allSettled([conf.environment.getData(), connectionState.getData(), conf.list.getData()])
 
 const hasDatabaseRecords = computed(() => Array.isArray(conf.list.data) && conf.list.data.length > 0)
 const hasLocalConnection = computed(() => connectionState.data.some((item: any) => {
@@ -283,12 +298,13 @@ void Promise.allSettled([
   conf.environment.getData(),
   connectionState.getData(),
   conf.list.getData(),
-  phpMyAdminCatalog.getData()
+  phpMyAdminCatalog.getData(),
+  phpMyAdminEntry.refresh()
 ])
 
 watch(
   () => softwareTaskStore.terminalRevision,
-  () => void phpMyAdminCatalog.getData().catch(() => undefined)
+  () => void Promise.allSettled([phpMyAdminCatalog.getData(), phpMyAdminEntry.refresh()])
 )
 
 watch(
@@ -597,6 +613,7 @@ const handleMoreAction = async (command: string, row: any) => {
             :installed="conf.environment.mysql"
             :reason="databaseEnvironmentNotice || addDatabaseDisabledReason"
             :can-remote-create="canCreateRemoteDatabase"
+            @repaired="refreshAfterLocalRebuild"
           />
           <div v-else style="margin-top: 40px">
             <span v-if="canCreateDatabase">
@@ -614,13 +631,15 @@ const handleMoreAction = async (command: string, row: any) => {
         </template>
         <template #action="{ row }">
           <div class="database-row-actions table-row-actions">
-            <el-button
-              v-if="phpMyAdminInstalled && canManagePhpMyAdmin"
-              type="primary"
-              link
-              :icon="Link"
+            <el-tooltip v-if="canManagePhpMyAdmin" :disabled="phpMyAdminEntry.available" :content="phpMyAdminEntry.loading ? t('common.loading', '加载中') : (phpMyAdminInstalled ? t('database.phpMyAdmin.entryUnavailable', 'phpMyAdmin 入口不可用，请在软件商店修复') : t('database.phpMyAdmin.installFirst', '请先安装 phpMyAdmin，再使用快捷管理'))">
+              <span><el-button
+                type="primary"
+                link
+                :disabled="!phpMyAdminEntry.available"
+                :icon="Link"
                 @click="openPhpMyAdmin(row.name)"
-            >{{ t('database.quickManage', '快捷管理') }}</el-button>
+              >{{ t('database.quickManage', '快捷管理') }}</el-button></span>
+            </el-tooltip>
             <el-button v-if="canReadAccount" type="primary" link :icon="Key" @click="viewCredential(row)">{{ t('database.viewAccount', '查看账号') }}</el-button>
             <el-button v-if="canUpdateAccount" type="primary" link :icon="Lock" @click="updateCredential(row)">{{ t('database.modifyPassword', '修改密码') }}</el-button>
             <el-dropdown v-if="hasMoreActions" trigger="click" popper-class="table-action-popper" @command="(command: string) => handleMoreAction(command, row)">

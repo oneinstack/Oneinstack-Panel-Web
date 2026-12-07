@@ -1,8 +1,11 @@
 <script setup lang="ts">
 import { Connection, Download, WarningFilled } from '@element-plus/icons-vue'
 import System from '@/utils/System'
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import i18n from '@/lang'
+import { Api } from '@/api/modules'
+import { useConfigStore } from '@/stores/modules/config'
+import { ElMessage, ElMessageBox } from 'element-plus'
 
 const props = defineProps<{
   type: 'mysql' | 'redis'
@@ -10,6 +13,10 @@ const props = defineProps<{
   reason?: string
   canRemoteCreate?: boolean
 }>()
+const emit = defineEmits<{ repaired: [] }>()
+const config = useConfigStore()
+const rebuilding = ref(false)
+const canRebuildLocal = computed(() => props.installed && props.canRemoteCreate !== false && config.userInfo?.user?.isSuperAdmin)
 
 const displayName = computed(() => (props.type === 'mysql' ? 'MySQL' : 'Redis'))
 const t = (key: string, fallback: string, params?: Record<string, any>) => {
@@ -29,6 +36,22 @@ const description = computed(() =>
 
 const openRemote = () => System.router.push(`/database/remote?type=${props.type}${props.installed ? '&local=1' : ''}`)
 const openSoftware = () => System.router.push(`/software?component=${props.type}`)
+const rebuildLocal = async () => {
+  if (rebuilding.value || !canRebuildLocal.value) return
+  try {
+    await ElMessageBox.confirm(
+      t('database.environment.rebuildLocalConfirm', '将使用面板已保存的凭据；MySQL 还可读取本机 root 专用客户端配置中的已有凭据，仅在本机验证并加密保存连接。不会重置数据库密码或返回密码明文。'),
+      t('database.environment.rebuildLocal', '重建本机连接'),
+      { type: 'warning' }
+    )
+  } catch { return }
+  rebuilding.value = true
+  try {
+    await Api.rebuildLocalDatabaseConnection(props.type)
+    ElMessage.success(t('database.environment.rebuildLocalSuccess', '本机连接已就绪'))
+    emit('repaired')
+  } finally { rebuilding.value = false }
+}
 </script>
 
 <template>
@@ -41,6 +64,7 @@ const openSoftware = () => System.router.push(`/software?component=${props.type}
       <span>{{ description }}</span>
     </div>
     <div class="environment-actions">
+      <el-button v-if="canRebuildLocal" type="primary" :loading="rebuilding" @click="rebuildLocal">{{ t('database.environment.rebuildLocal', '重建本机连接') }}</el-button>
       <el-button v-if="canRemoteCreate !== false" :icon="Connection" @click="openRemote">{{ installed ? t('database.environment.connectLocalDatabase', '连接本机数据库') : t('database.environment.addRemoteDatabase', '添加远程数据库') }}</el-button>
       <el-button type="primary" :icon="Download" @click="openSoftware">
         {{ installed ? t('database.environment.viewSoftware', '查看 {name}', { name: displayName }) : t('database.environment.installSoftware', '安装 {name}', { name: displayName }) }}

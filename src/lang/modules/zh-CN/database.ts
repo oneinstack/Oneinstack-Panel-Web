@@ -41,6 +41,9 @@ export default {
   more: '更多',
   quickManage: '快捷管理',
   environment: {
+    rebuildLocal: "重建本机连接",
+    rebuildLocalSuccess: "本机连接已就绪",
+    rebuildLocalConfirm: "将使用面板已保存的凭据；MySQL 还可读取本机 root 专用客户端配置中的已有凭据，仅在本机验证并加密保存连接。不会重置数据库密码或返回密码明文。",
     connectLocalDatabase: "连接本机数据库",
     connectionMissingTitle: '未检测到可用的 {name} 连接',
     notInstalledTitle: '当前未安装 {name} 环境，也没有远程数据库',
@@ -55,6 +58,7 @@ export default {
     installSoftware: '安装 {name}'
   },
   phpMyAdmin: {
+    installFirst: "请先安装 phpMyAdmin，再使用快捷管理",
     entryUnavailable: "phpMyAdmin 入口不可用，请从软件商店修复，并检查默认站点和 PHP-FPM。",
     popupBlocked: "请允许浏览器弹出窗口后重试。",
     quickTitle: 'phpMyAdmin 快捷管理',
