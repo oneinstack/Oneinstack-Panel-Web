@@ -2116,13 +2116,16 @@ watch(
 );
 
 const submitDialog = async () => {
+  if (saving.value) return;
   if (dialogType.value === "compose-template-deploy" &&
       (templateContentLoading.value || templateContentError.value || !composeForm.content.trim())) {
     ElMessage.error(templateContentError.value || t("container.notifications.templateContentLoadFailed"));
     return;
   }
-  if (dialogType.value === "container") await createDrawerRef.value?.validate();
-  else await resourceDialogRef.value?.validate();
+  try {
+    const valid = dialogType.value === "container" ? await createDrawerRef.value?.validate() : await resourceDialogRef.value?.validate();
+    if (valid === false) return;
+  } catch { return; }
   saving.value = true;
   try {
     if (dialogType.value === "container") {

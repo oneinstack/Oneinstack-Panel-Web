@@ -58,6 +58,7 @@ export default {
   passwordRequired: 'Enter password',
   sameOriginOnly: 'Terminal only allows same-origin connections',
   connectionFailed: 'Root terminal connection failed',
+  handshakeTimeout: 'Terminal connection timed out. Check the network and try connecting again.',
   selectTextFirst: 'Select text in the terminal before copying',
   copiedSelection: 'Selected text copied',
   copyFailed: 'Copy failed. Use the system copy shortcut.',

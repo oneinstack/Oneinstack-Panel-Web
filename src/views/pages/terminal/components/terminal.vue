@@ -232,6 +232,7 @@ let fitAddon: FitAddon | undefined
 let socket: WebSocket | undefined
 let resizeObserver: ResizeObserver | undefined
 let statusTimer: number | undefined
+let handshakeTimer: number | undefined
 let connectionBannerLocalized = false
 let disposed = false
 
@@ -505,13 +506,34 @@ const connectTerminal = async () => {
     if (apiBase.origin !== window.location.origin) {
       throw new Error(t('terminal.sameOriginOnly', 'Terminal only allows same-origin connections'))
     }
+    if (handshakeTimer !== undefined) window.clearTimeout(handshakeTimer)
+    handshakeTimer = undefined
+    if (socket) {
+      const previous = socket
+      socket = undefined
+      previous.onopen = previous.onmessage = previous.onerror = previous.onclose = null
+      previous.close()
+    }
+    destroyTerminal()
     await initializeTerminal()
     if (disposed) return
     const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
     const apiPath = apiBase.pathname.replace(/\/$/, '')
     const url = `${protocol}//${window.location.host}${apiPath}/ssh/open?ticket=${encodeURIComponent(data.ticket)}`
-    socket = new WebSocket(url)
-    socket.onopen = () => {
+    const connection = new WebSocket(url)
+    socket = connection
+    handshakeTimer = window.setTimeout(() => {
+      if (disposed || socket !== connection || connection.readyState !== WebSocket.CONNECTING) return
+      connecting.value = false
+      connectionState.value = 'closed'
+      terminal?.write(`\r\n${t('terminal.handshakeTimeout', 'Terminal connection timed out. Check the network and try connecting again.')}\r\n`)
+      ElMessage.error(t('terminal.handshakeTimeout', 'Terminal connection timed out. Check the network and try connecting again.'))
+      connection.close()
+    }, 15000)
+    connection.onopen = () => {
+      if (disposed || socket !== connection) return
+      if (handshakeTimer !== undefined) window.clearTimeout(handshakeTimer)
+      handshakeTimer = undefined
       connectionState.value = 'connected'
       connecting.value = false
       sendSize()
@@ -521,7 +543,8 @@ const connectTerminal = async () => {
         window.setTimeout(focusTerminal, 80)
       })
     }
-    socket.onmessage = event => {
+    connection.onmessage = event => {
+      if (disposed || socket !== connection) return
       try {
         const output = localizeConnectionBanner(decodeOutput(String(event.data)))
         terminal?.write(colorizeTerminalOutput(output))
@@ -529,14 +552,22 @@ const connectTerminal = async () => {
         terminal?.write(`\r\n\x1b[31m${t('terminal.outputDecodeFailed', 'Failed to decode terminal output.')}\x1b[0m\r\n`)
       }
     }
-    socket.onerror = () => {
+    connection.onerror = () => {
+      if (disposed || socket !== connection) return
+      connecting.value = false
+      connectionState.value = 'closed'
       ElMessage.error(t('terminal.connectionFailed', 'Secure terminal connection failed'))
     }
-    socket.onclose = () => {
+    connection.onclose = () => {
+      if (disposed || socket !== connection) return
+      if (handshakeTimer !== undefined) window.clearTimeout(handshakeTimer)
+      handshakeTimer = undefined
       connectionState.value = 'closed'
       connecting.value = false
       socket = undefined
-      destroyTerminal()
+      // Keep the last output and disconnect reason visible. Destroying the
+      // renderer here erased server diagnostics and looked like a blank page.
+      terminal?.write(`\r\n${t('terminal.sessionClosedMessage', 'Terminal session closed.')}\r\n`)
       void loadStatus()
     }
   } catch {
@@ -638,6 +669,7 @@ onBeforeUnmount(() => {
   disposed = true
   document.removeEventListener('fullscreenchange', handleFullscreenChange)
   if (statusTimer !== undefined) window.clearInterval(statusTimer)
+  if (handshakeTimer !== undefined) window.clearTimeout(handshakeTimer)
   if (socket) {
     socket.onopen = null
     socket.onmessage = null

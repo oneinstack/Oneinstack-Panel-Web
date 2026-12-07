@@ -66,7 +66,9 @@ export const initRouter = () => {
 
   const whiteList = ['/login', '/login/scan', '/not-found']
   const authRedirectWhiteList = ['/login', '/login/scan']
+  let latestNavigationTarget = ''
   router.beforeEach(async (to, from, next) => {
+    latestNavigationTarget = to.fullPath
     let _name = (to.meta.name as any) || ''
     let _title = plainPanelTitle(sconfig.panelTitle || System.env.title)
     if (_name) _title = _title + ' - ' + _name
@@ -120,7 +122,7 @@ export const initRouter = () => {
   // index with chunks from a newer build, so recover at the router boundary
   // instead of leaving navigation on the previous page.
   router.onError((error, to, from) => {
-    if (router.currentRoute.value.fullPath !== from.fullPath) return
+    if (to.fullPath !== latestNavigationTarget || router.currentRoute.value.fullPath !== from.fullPath) return
     if (isDynamicImportError(error)) {
       reloadOnceForChunkFailure(to.fullPath)
     }

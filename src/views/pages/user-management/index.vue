@@ -66,6 +66,7 @@ const loading = reactive({
 
 const currentUser = ref<any>(null)
 const selectedUsers = ref<AccessUser[]>([])
+const hasBatchCandidates = ref(false)
 const batchDeleting = ref(false)
 const roles = ref<ApiAccessRole[]>([])
 const permissions = ref<AccessPermission[]>([])
@@ -85,7 +86,7 @@ const userState = reactive({
   total: 0,
   list: [] as AccessUser[],
   columns: computed<ColumnItem[]>(() => [
-    { type: 'selection', width: 50, isShow: canAssignUserRole.value || canDeleteUser.value, selectable: (row: AccessUser) => !isCurrentLoginUser(row) },
+    { type: 'selection', width: 50, isShow: (canAssignUserRole.value || canDeleteUser.value) && hasBatchCandidates.value, selectable: (row: AccessUser) => !isCurrentLoginUser(row) },
     { prop: 'username', label: t('userManagement.account', 'Account'), minWidth: 160 },
     { prop: 'roles', label: t('userManagement.role', 'Role'), minWidth: 240 },
     { prop: 'scope', label: t('userManagement.scope', 'Permission scope'), minWidth: 140 },
@@ -458,6 +459,7 @@ const currentLoginUsername = computed(() =>
 )
 const isCurrentLoginUser = (row: AccessUser) =>
   Boolean((currentLoginUserId.value && row.id === currentLoginUserId.value) || (currentLoginUsername.value && row.username === currentLoginUsername.value))
+watch(() => userState.list.some((row) => !isCurrentLoginUser(row)), (value) => { hasBatchCandidates.value = value }, { immediate: true })
 const isSuperAdminUser = (row?: AccessUser | null) => Boolean(row?.isSuperAdmin)
 const passwordStatusLabel = (row: AccessUser) => {
   if (!row.mustChangePassword) return t('userManagement.healthy', 'Normal')

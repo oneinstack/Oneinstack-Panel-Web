@@ -15,11 +15,6 @@ import { useSoftwareTaskStore, type SoftwareTask } from '@/stores/modules/softwa
 import InstallTaskDrawer from '@/views/pages/software/components/InstallTaskDrawer.vue'
 import i18n from '@/lang'
 import { hasTerminalAccess } from '@/utils/access'
-import {
-  isDynamicImportError,
-  reloadOnceForChunkFailure,
-  reloadOnceForNavigationStall
-} from '@/utils/chunk-reload'
 import approvalCenterIcon from '../../../public/static/menu/approval-center.svg?raw'
 import approvalCenterActiveIcon from '../../../public/static/menu/approval-center-active.svg?raw'
 import auditLogIcon from '../../../public/static/menu/audit-log.svg?raw'
@@ -279,22 +274,19 @@ const navigateNavItem = async (item: NavItem) => {
       ])
       if (navigationResult === NAVIGATION_TIMEOUT) {
         if (navigationDisposed || generation !== navigationGeneration || route.fullPath !== currentFullPath) return
-        if (pendingNavigationPath === item.path && reloadOnceForNavigationStall(item.path)) return
+        // A slow navigation is not proof of a stale chunk. Preserve the page
+        // and let the router finish/cancel it instead of forcing an old target
+        // into the URL after the user has already started another navigation.
         ElMessage.error(translateWithFallback('layout.menu.navigationFailed', 'Unable to open this page'))
       } else if (isNavigationFailure(navigationResult)) {
         console.warn(`[navigation] Navigation was not completed for ${item.path}`, navigationResult)
       }
     } catch (error) {
       if (navigationDisposed || generation !== navigationGeneration || route.fullPath !== currentFullPath) return
-      if (isDynamicImportError(error)) {
-        if (!reloadOnceForChunkFailure(item.path)) {
-          console.error(`[navigation] Failed to load route ${item.path}`, error)
-          ElMessage.error(translateWithFallback('layout.menu.navigationFailed', 'Unable to open this page'))
-        }
-      } else {
-        console.error(`[navigation] Failed to open route ${item.path}`, error)
-        ElMessage.error(translateWithFallback('layout.menu.navigationFailed', 'Unable to open this page'))
-      }
+      // The router owns recovery for actual import failures and checks that
+      // the failed target is still the latest requested navigation.
+      console.error(`[navigation] Failed to open route ${item.path}`, error)
+      ElMessage.error(translateWithFallback('layout.menu.navigationFailed', 'Unable to open this page'))
     } finally {
       if (timer) window.clearTimeout(timer)
       if (pendingNavigationPath === item.path) pendingNavigationPath = ''

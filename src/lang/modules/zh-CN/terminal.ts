@@ -58,6 +58,7 @@ export default {
   passwordRequired: '请输入密码',
   sameOriginOnly: '终端只允许同源连接',
   connectionFailed: 'Root 终端连接失败',
+  handshakeTimeout: '终端连接超时，请检查网络后重新连接。',
   selectTextFirst: '请先在终端中选中需要复制的内容',
   copiedSelection: '已复制选中内容',
   copyFailed: '复制失败，请使用系统复制快捷键',
