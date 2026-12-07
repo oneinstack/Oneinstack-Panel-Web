@@ -1,6 +1,7 @@
 import http from "@/api";
 
 export const websiteApi = {
+  getWebsitePhpRuntimes: () => http.get('/website/php-runtimes'),
   /** 获取网站列表 */
   getWebsiteList: (obj: any) => {
     return http.post("/website/list", obj);

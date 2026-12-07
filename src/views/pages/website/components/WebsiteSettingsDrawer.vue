@@ -2,7 +2,7 @@
 import { computed, onUnmounted, reactive, ref, watch } from 'vue'
 import { Api } from '@/api/modules'
 import System from '@/utils/System'
-import { ElMessage } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import { FolderOpened, Lock, Refresh, SwitchButton } from '@element-plus/icons-vue'
 import CustomDrawer from '@/components/custom-drawer.vue'
 import WebsiteCertificateDrawer from './WebsiteCertificateDrawer.vue'
@@ -39,6 +39,7 @@ const state = reactive({
   logs: { loading: false, type: 'access' as 'access' | 'error', lines: 300, content: '', path: '' }
 })
 const activeMenu = ref('domain')
+const phpRuntimes = ref<Array<{ version: string; backend: string; ready: boolean }>>([])
 const domainLines = ref('')
 const expiresAt = ref<Date | string | undefined>()
 const statusLoading = ref(false)
@@ -105,6 +106,7 @@ const buildWebsiteProfilePayload = (overrides: Record<string, any> = {}) => ({
   id: Number(currentWebsite.value.id || 0),
   name: currentWebsite.value.name,
   domain: currentWebsite.value.domain,
+  listen_port: currentWebsite.value.listen_port,
   root_dir: currentWebsite.value.root_dir,
   dir: currentWebsite.value.dir,
   remark: currentWebsite.value.remark,
@@ -141,11 +143,17 @@ const load = async () => {
     const { data } = await Api.getWebsiteSettings(websiteId)
     if (!viewIsCurrent(generation, websiteId) || sequence !== loadSequence) return
     hydrateDocument(data)
+    phpRuntimes.value = []
+    if (data.website?.type === 'php') {
+      void Api.getWebsitePhpRuntimes().then(({ data: runtimes }) => {
+        if (viewIsCurrent(generation, websiteId) && sequence === loadSequence) phpRuntimes.value = runtimes || []
+      }).catch(() => undefined)
+    }
     state.settings = JSON.parse(JSON.stringify(data.settings || {}))
     state.settings.bindings ||= []
     state.settings.redirects ||= []
     state.settings.proxy_rules ||= []
-    domainLines.value = String(data.website?.domain || '').split(',').join('\n')
+    domainLines.value = String(data.website?.domain || '').split(',').map((domain) => Number(data.website?.listen_port || 80) === 80 ? domain : `${domain}:${data.website.listen_port}`).join('\n')
     expiresAt.value = data.website?.expires_at ? new Date(data.website.expires_at) : undefined
   } finally { if (viewIsCurrent(generation, websiteId) && sequence === loadSequence) state.loading = false }
 }
@@ -239,13 +247,15 @@ const saveWebsiteProfile = async (domainOnly = false) => {
   if (!domains.length) { ElMessage.warning(i18n.t('website.notifications.domainRequired')); return }
   state.saving = true
   try {
-    await submitOperation('website.update', buildWebsiteProfilePayload({
+    const response = await submitOperation('website.update', buildWebsiteProfilePayload({
       domain: domains.join(',')
     }), { isCurrent: () => viewIsCurrent(generation, websiteId) })
     if (!viewIsCurrent(generation, websiteId)) return
-    ElMessage.success(i18n.t(domainOnly ? 'website.notifications.domainUpdated' : 'website.notifications.profileUpdated'))
-    await load()
-    if (viewIsCurrent(generation, websiteId)) emit('changed')
+    const taskId = String(response?.data?.taskId || '')
+    if (!taskId) { ElMessage.error(t('website.notifications.settingsTaskMissing')); return }
+    Object.assign(settingsTask, { id: taskId, status: 'queued', message: '', success: i18n.t(domainOnly ? 'website.notifications.domainUpdated' : 'website.notifications.profileUpdated') })
+    ElMessage.success(t('website.notifications.settingsTaskCreated', { id: taskId }))
+    void pollSettingsTask()
   } catch (error: any) {
     if (isOperationCancelled(error)) return
     // ElMessage.error(error?.message || i18n.t('common.operationFailed'))
@@ -328,6 +338,29 @@ const loadLog = async () => {
 const addBinding = () => { if (canWrite.value) state.settings.bindings.push({ path: '', directory: '', enabled: true }) }
 const addRedirect = () => { if (canWrite.value) state.settings.redirects.push({ source: '', target: '', status: 301, enabled: true }) }
 const addProxy = () => { if (canWrite.value) state.settings.proxy_rules.push({ path: '', target: '', host: '$host', enabled: true }) }
+const configureWholeSiteProxy = async () => {
+  if (!canWrite.value) return
+  const websiteId = Number(props.website?.id || 0)
+  const generation = viewGeneration
+  try {
+    const result = await ElMessageBox.prompt(t('website.settingsDrawer.wholeProxyConfirm'), t('website.settingsDrawer.wholeProxy'), {
+      inputValue: currentWebsite.value.type === 'proxy' ? `${currentWebsite.value.pact || 'http'}://${currentWebsite.value.send_url || ''}` : '', inputPlaceholder: 'http://127.0.0.1:9000',
+      inputValidator: (value) => { try { const url = new URL(value); return ['http:', 'https:'].includes(url.protocol) && !url.username && !url.password && !url.hash || t('website.settingsDrawer.wholeProxyInvalid') } catch { return t('website.settingsDrawer.wholeProxyInvalid') } }
+    })
+    if (!viewIsCurrent(generation, websiteId)) return
+    state.saving = true
+    const upstream = new URL(result.value.trim())
+    const response = await submitOperation('website.update', buildWebsiteProfilePayload({ type: 'proxy', pact: upstream.protocol.slice(0, -1), send_url: upstream.host + upstream.pathname + upstream.search, tar_url: '$host' }), { forceConfirm: true, isCurrent: () => viewIsCurrent(generation, websiteId) })
+    if (!viewIsCurrent(generation, websiteId)) return
+    const taskId = String(response?.data?.taskId || '')
+    if (!taskId) { ElMessage.error(t('website.notifications.settingsTaskMissing')); return }
+    Object.assign(settingsTask, { id: taskId, status: 'queued', message: '', success: t('website.settingsDrawer.published.proxy') })
+    ElMessage.success(t('website.notifications.settingsTaskCreated', { id: taskId }))
+    void pollSettingsTask()
+  } catch (error) {
+    // The shared request handler displays API errors; cancelling keeps the website unchanged.
+  } finally { if (viewIsCurrent(generation, websiteId)) state.saving = false }
+}
 const removeAt = (list: any[], index: string | number) => { if (canWrite.value) list.splice(Number(index), 1) }
 const openRoot = () => {
   const path = String(currentWebsite.value.root_dir || '')
@@ -454,7 +487,7 @@ const openCertificate = () => {
 
           <section v-else-if="activeMenu === 'php'" class="setting-panel">
             <div class="panel-heading"><div><h3>{{ t('website.settingsDrawer.menus.php') }}</h3><p>{{ t('website.settingsDrawer.phpDescription') }}</p></div></div>
-            <el-form label-position="top" class="settings-form"><el-form-item :label="t('website.settingsDrawer.fastcgiBackend')"><el-input v-model="state.settings.php_backend" :disabled="!canWrite" placeholder="unix:/dev/shm/php-cgi.sock" /></el-form-item></el-form>
+            <el-form label-position="top" class="settings-form"><el-form-item :label="t('website.settingsDrawer.phpRuntime')"><el-select v-model="state.settings.php_backend" :disabled="!canWrite" filterable allow-create default-first-option style="width: 100%"><el-option v-for="runtime in phpRuntimes" :key="runtime.version" :value="runtime.backend" :label="`PHP ${runtime.version} · ${runtime.backend}`" :disabled="!runtime.ready" /></el-select></el-form-item></el-form>
             <el-alert :title="t('website.settingsDrawer.phpWarning')" type="info" :closable="false" show-icon />
             <div class="panel-actions"><el-button type="primary" :loading="state.saving" :disabled="!canWrite" @click="saveSettings(t('website.settingsDrawer.published.php'))">{{ t('website.settingsDrawer.savePublish') }}</el-button></div>
           </section>
@@ -467,6 +500,7 @@ const openCertificate = () => {
           </section>
 
           <section v-else-if="activeMenu === 'proxy'" class="setting-panel">
+            <el-alert :title="t('website.settingsDrawer.wholeProxyTip')" type="info" :closable="false" show-icon><template #default><el-button type="primary" link :disabled="!canWrite" @click="configureWholeSiteProxy">{{ t('website.settingsDrawer.wholeProxy') }}</el-button></template></el-alert>
             <div class="panel-heading"><div><h3>{{ t('website.settingsDrawer.menus.proxy') }}</h3><p>{{ t('website.settingsDrawer.proxyDescription') }}</p></div><el-button type="primary" plain :disabled="!canWrite" @click="addProxy">{{ t('website.settingsDrawer.addProxy') }}</el-button></div>
             <div v-for="(item, index) in state.settings.proxy_rules" :key="index" class="rule-row rule-row--proxy"><el-switch v-model="item.enabled" :disabled="!canWrite" /><el-input v-model="item.path" :disabled="!canWrite" :placeholder="t('website.settingsDrawer.proxyPath')" /><el-input v-model="item.target" :disabled="!canWrite" placeholder="http://127.0.0.1:9000" /><el-input v-model="item.host" :disabled="!canWrite" placeholder="$host" /><el-button type="danger" link :disabled="!canWrite" @click="removeAt(state.settings.proxy_rules, index)">{{ t('website.settingsDrawer.delete') }}</el-button></div>
             <el-empty v-if="!state.settings.proxy_rules?.length" :description="t('website.settingsDrawer.noProxies')" :image-size="72" />

@@ -6,6 +6,8 @@ import { CircleClose, Document } from '@element-plus/icons-vue'
 import type { ColumnItem } from '@/components/custom-table.vue'
 import AccessibleSwitch from '@/components/AccessibleSwitch.vue'
 import i18n from '@/lang'
+import { getCertificateCapabilities } from '../../certificate/access'
+import { certificateOperationLabel } from '../../certificate/utils'
 
 const props = defineProps<{
   modelValue: boolean
@@ -25,6 +27,9 @@ const t = i18n.t as any
 const canReadWebsite = computed(() => props.canRead !== false)
 const canWriteWebsite = computed(() => props.canWrite === true)
 const certificate = ref<Record<string, any> | null>(null)
+const existingCertificates = ref<Record<string, any>[]>([])
+const existingQuery = reactive({ page: 1, pageSize: 20, total: 0, loading: false, selected: '' })
+const canBindExisting = computed(() => canWriteWebsite.value && getCertificateCapabilities().canReadCertificate && getCertificateCapabilities().canBindWebsite)
 const tasks = ref<Record<string, any>[]>([])
 const logDialog = reactive({
   show: false,
@@ -39,6 +44,39 @@ const form = reactive({
   forceHttps: false
 })
 let pollTimer: number | undefined
+let existingRequest = 0
+
+const loadExisting = async () => {
+  if (!canBindExisting.value || !props.modelValue) return
+  const request = ++existingRequest
+  existingQuery.loading = true
+  try {
+    const response = await Api.getCertificates({ page: existingQuery.page, pageSize: existingQuery.pageSize })
+    if (request !== existingRequest || !props.modelValue) return
+    existingCertificates.value = response.data?.data || []
+    existingQuery.total = response.data?.total || 0
+  } finally {
+    if (request === existingRequest) existingQuery.loading = false
+  }
+}
+
+const bindExisting = async () => {
+  if (!canBindExisting.value || !existingQuery.selected || submitting.value || activeTask.value) return
+  const websiteId = props.website.id
+  const selected = existingQuery.selected
+  try {
+    await ElMessageBox.confirm(t('website.certificateDrawer.bindExistingConfirm', { domain: props.website.domain || props.website.name }), t('website.certificateDrawer.bindExisting'), { type: 'warning' })
+    if (!props.modelValue || props.website.id !== websiteId) return
+    submitting.value = true
+    await Api.bindCertificateWebsite(selected, { websiteId, forceHttps: form.forceHttps })
+    ElMessage.success(i18n.t('website.notifications.certificateTaskCreated'))
+    await loadData(true)
+  } catch (error) {
+    // API errors are displayed by the shared request handler.
+  } finally {
+    submitting.value = false
+  }
+}
 
 const activeStatuses = ['queued', 'running', 'canceling']
 const activeTask = computed(() => tasks.value.find((item) => activeStatuses.includes(item.status)))
@@ -188,7 +226,7 @@ const cancelTask = async (task: Record<string, any>) => {
 const showLog = async (task: Record<string, any>) => {
   if (!canReadWebsite.value) return
   logDialog.show = true
-  logDialog.title = `${task.websiteName} · ${t(`website.certificateDrawer.${task.operation === 'renew' ? 'renew' : 'issue'}`)}${t('website.certificateDrawer.logSuffix')}`
+  logDialog.title = `${task.websiteName} · ${certificateOperationLabel(task.operation)}${t('website.certificateDrawer.logSuffix')}`
   logDialog.loading = true
   try {
     const response = await Api.getCertificateTaskLog(task.id)
@@ -212,8 +250,12 @@ watch(
       form.autoRenew = true
       form.renewBeforeDays = 30
       form.forceHttps = false
-      await loadData()
+      existingQuery.page = 1
+      existingQuery.selected = ''
+      existingCertificates.value = []
+      await Promise.all([loadData(), loadExisting()])
     } else {
+      existingRequest++
       updatePolling()
     }
   }
@@ -260,6 +302,18 @@ onBeforeUnmount(() => {
       </el-descriptions>
 
       <el-form class="certificate-form" label-width="110px" style="max-width: 620px">
+        <template v-if="canBindExisting">
+          <el-form-item :label="t('website.certificateDrawer.existingCertificate')">
+            <el-select v-model="existingQuery.selected" :loading="existingQuery.loading" :disabled="submitting || !!activeTask" style="width: 100%" :placeholder="t('common.selectPlaceholder')">
+              <el-option v-for="item in existingCertificates" :key="item.id" :value="item.id" :label="`${item.domains} · ${formatTime(item.notAfter)}`" :disabled="!['active', 'expiring'].includes(item.status)" />
+            </el-select>
+            <el-pagination v-if="existingQuery.total > existingQuery.pageSize" v-model:current-page="existingQuery.page" :page-size="existingQuery.pageSize" :total="existingQuery.total" layout="prev, pager, next" small @current-change="existingQuery.selected = ''; loadExisting()" />
+          </el-form-item>
+          <el-form-item>
+            <el-button type="primary" plain :loading="submitting" :disabled="!existingQuery.selected || !!activeTask" @click="bindExisting">{{ t('website.certificateDrawer.bindExisting') }}</el-button>
+          </el-form-item>
+          <el-divider />
+        </template>
         <el-form-item :label="t('website.certificateDrawer.accountEmail')" required>
           <el-input v-model="form.email" placeholder="admin@example.com" :disabled="!canWriteWebsite || !!activeTask" />
         </el-form-item>
@@ -294,7 +348,7 @@ onBeforeUnmount(() => {
           <span class="recent-tasks__title">{{ t('website.certificateDrawer.recentTasks') }}</span>
         </div>
         <custom-table :data="tasks" :columns="taskColumns" :pagination="false" size="small" :empty-text="t('website.certificateDrawer.noTasks')">
-          <template #type="{ row }">{{ t(`website.certificateDrawer.${row.operation === 'renew' ? 'renew' : 'issue'}`) }}</template>
+          <template #type="{ row }">{{ certificateOperationLabel(row.operation) }}</template>
           <template #status="{ row }">
               <el-tag class="website-chip" size="small" :type="statusType(row.status)">{{ statusText[row.status] || row.status }}</el-tag>
           </template>

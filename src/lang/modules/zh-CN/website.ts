@@ -124,6 +124,11 @@ export default {
   databaseListUnavailable: '当前角色无法读取数据库列表，将按“不关联数据库”继续删除',
   createSnapshotAndDelete: '创建快照并删除',
   settingsDrawer: {
+    wholeProxy: '配置整站反向代理',
+    wholeProxyTip: '附加路径使用 /app 等前缀；根路径 / 请通过整站反向代理配置。',
+    wholeProxyConfirm: '请输入整站上游地址。确认发布后，网站类型将改为反向代理，原站点文件保留；证书验证路径继续由面板管理。',
+    wholeProxyInvalid: '请输入不含账号密码的 HTTP 或 HTTPS 上游地址',
+    phpRuntime: 'PHP 运行时（可输入自定义本机 FastCGI 地址）',
     title: '网站设置',
     sectionLabel: '站点配置',
     addedAt: '添加时间 {time}',
@@ -154,7 +159,7 @@ export default {
     sslDescription: '申请 ACME 证书、续签、强制 HTTPS 或停用证书。', sslEnabled: 'SSL 已启用', sslDisabled: 'SSL 未启用', certificateExpires: '证书到期：{time}', certificateAvailable: '可以申请或配置网站证书', manageSsl: '管理 SSL',
     phpDescription: '指定本机 Unix Socket 或回环地址 FastCGI 端口。', fastcgiBackend: 'FastCGI 后端', phpWarning: '切换前请确认对应 PHP-FPM 服务已运行；只允许本机 Socket 或回环地址。',
     redirectDescription: '为指定站内路径配置 301、302、307 或 308 跳转。', addRedirect: '添加重定向', redirectSource: '来源 /old', redirectTarget: '目标 /new 或 https://...', noRedirects: '暂无重定向',
-    proxyDescription: '仅为子路径配置反代：路径必须以 / 开头（例如 /app），不能是根路径 /；目标必须填写完整 HTTP/HTTPS URL（例如 http://127.0.0.1:9000）。整站反代请在创建网站时选择反向代理类型。', addProxy: '添加代理', proxyPath: '子路径 /app（不能为 /）', noProxies: '暂无附加反向代理',
+    proxyDescription: '仅为子路径配置反代：路径必须以 / 开头（例如 /app），不能是根路径 /；目标必须填写完整 HTTP/HTTPS URL（例如 http://127.0.0.1:9000）。根路径 / 请使用“配置整站反向代理”入口。', addProxy: '添加代理', proxyPath: '子路径 /app（不能为 /）', noProxies: '暂无附加反向代理',
     hotlinkDescription: '根据 Referer 拒绝其他站点直接引用本站静态资源。', enableHotlink: '启用防盗链', allowEmptyReferer: '允许空 Referer', allowedDomains: '允许的来源域名', protectedExtensions: '保护的扩展名',
     tamperTitle: '站点配置防篡改', tamperDescription: '比较可信配置与实际站点文件，发现外部修改后自动恢复。', managedProtection: '受管配置保护', managedProtectionTip: '不会锁定网站业务文件，也不会影响正常发布。',
     securityDescription: '启用基础安全响应头，并拒绝访问敏感目录或文件路径。', securityHeaders: '安全响应头', enable: '启用', deniedPaths: '禁止访问路径',
@@ -164,6 +169,9 @@ export default {
     published: { binding: '子目录绑定已发布', directory: '网站目录设置已发布', access: '访问限制已发布', traffic: '流量限制已发布', rewrite: '伪静态规则已发布', documents: '默认文档已发布', php: 'PHP 运行环境已切换', redirect: '重定向规则已发布', proxy: '反向代理规则已发布', hotlink: '防盗链设置已发布', tamper: '防篡改设置已更新', security: '网站安全设置已发布', alerts: '网站告警设置已更新', logs: '日志设置已发布' }
   },
   certificateDrawer: {
+    existingCertificate: '已有证书',
+    bindExisting: '绑定并部署已有证书',
+    bindExistingConfirm: '将所选证书部署到 {domain}？证书必须覆盖站点域名，部署任务将验证配置后重载服务。',
     title: 'SSL 证书 · {name}', taskLog: '证书任务日志', type: '类型', progress: '进度', info: '信息', time: '时间', action: '操作',
     statuses: { active: '有效', expiring: '即将到期', expired: '已过期', disabled: '已关闭', error: '异常', queued: '排队中', running: '执行中', canceling: '取消中', succeeded: '成功', failed: '失败', canceled: '已取消', interrupted: '已中断' },
     issue: '签发', renew: '续签', logSuffix: '日志', noLog: '暂无日志', logReadFailed: '读取日志失败', acmeTip: 'ACME 使用 HTTP-01 验证：域名必须解析到本机，且公网 80 端口需要能够访问。私钥只保存在服务器，不会通过 API 返回。',
