@@ -36,6 +36,7 @@ interface FirewallCounts {
 
 interface FirewallStatus {
   install: boolean;
+  protectedWebsitePorts?: number[];
   enabled: boolean;
   pingBlocked: boolean;
   backend: "ufw" | "firewalld" | "iptables" | "none";
@@ -773,6 +774,11 @@ const handleFirewallChange = async (value: string | number | boolean) => {
   firewallChanging.value = true;
   try {
     let confirm = "";
+    if (enabled) {
+      await getFirewallInfo();
+      const ports = status.value.protectedWebsitePorts || [];
+      await ElMessageBox.confirm(`启用后会同步现有规则，并保护面板端口和实际监听的网站端口${ports.length ? '：' + ports.join('、') : '（当前未检测到）'}。请确认 SSH 放行规则与远程控制台可用。`, '启用防火墙', { type: 'warning' });
+    }
     if (!enabled) {
       const result = await ElMessageBox.prompt(
         t(
