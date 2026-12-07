@@ -31,6 +31,15 @@ const existingCertificates = ref<Record<string, any>[]>([])
 const existingQuery = reactive({ page: 1, pageSize: 20, total: 0, loading: false, selected: '' })
 const canBindExisting = computed(() => canWriteWebsite.value && getCertificateCapabilities().canReadCertificate && getCertificateCapabilities().canBindWebsite)
 const tasks = ref<Record<string, any>[]>([])
+const runtimeProbe = ref<any>(null)
+const actualHttps = computed(() => runtimeProbe.value?.listeners?.find((item: any) => item.protocol === 'https'))
+const actualHttpsText = computed(() => {
+  if (!runtimeProbe.value) return '实际监听状态暂不可用'
+  if (!actualHttps.value) return '未检测到站点 HTTPS 监听配置'
+  if (actualHttps.value.status === 'responded') return '站点 HTTPS 实际已响应'
+  if (actualHttps.value.status === 'certificate_verification_failed') return '站点 TLS 已响应，但证书验证未通过（请检查自签名、域名或证书链）'
+  return '站点已配置 HTTPS，当前监听尚未响应或未完成验证'
+})
 const logDialog = reactive({
   show: false,
   title: t('website.certificateDrawer.taskLog'),
@@ -60,15 +69,14 @@ const loadExisting = async () => {
   }
 }
 
-const bindExisting = async () => {
-  if (!canBindExisting.value || !existingQuery.selected || submitting.value || activeTask.value) return
+const submitBind = async (selected: string, forceHttps: boolean) => {
+  if (!canBindExisting.value || !selected || submitting.value || activeTask.value) return
   const websiteId = props.website.id
-  const selected = existingQuery.selected
   try {
     await ElMessageBox.confirm(t('website.certificateDrawer.bindExistingConfirm', { domain: props.website.domain || props.website.name }), t('website.certificateDrawer.bindExisting'), { type: 'warning' })
     if (!props.modelValue || props.website.id !== websiteId) return
     submitting.value = true
-    await Api.bindCertificateWebsite(selected, { websiteId, forceHttps: form.forceHttps })
+    await Api.bindCertificateWebsite(selected, { websiteId, forceHttps })
     ElMessage.success(i18n.t('website.notifications.certificateTaskCreated'))
     await loadData(true)
   } catch (error) {
@@ -80,6 +88,9 @@ const bindExisting = async () => {
 
 const activeStatuses = ['queued', 'running', 'canceling']
 const activeTask = computed(() => tasks.value.find((item) => activeStatuses.includes(item.status)))
+const bindExisting = () => submitBind(existingQuery.selected, form.forceHttps)
+const applyHttps = () => submitBind(certificate.value?.managedId || '', form.forceHttps)
+
 const certificateEnabled = computed(() => certificate.value && certificate.value.status !== 'disabled')
 const taskColumns = computed<ColumnItem[]>(() => [
   { prop: 'type', label: t('website.certificateDrawer.type'), width: 75, slot: 'type' },
@@ -111,10 +122,14 @@ const loadData = async (quiet = false) => {
   if (!props.website?.id || !canReadWebsite.value) return
   if (!quiet) loading.value = true
   try {
-    const [certificateResponse, taskResponse] = await Promise.all([
+    const websiteId = props.website.id
+    const [certificateResponse, taskResponse, probeResponse] = await Promise.all([
       Api.getWebsiteCertificate(props.website.id),
-      Api.getCertificateTasks({ websiteId: props.website.id, page: 1, pageSize: 20 })
+      Api.getCertificateTasks({ websiteId: props.website.id, page: 1, pageSize: 20 }),
+      Api.probeWebsiteHTTP(props.website.id).catch(() => ({ data: null }))
     ])
+    if (!props.modelValue || props.website.id !== websiteId) return
+    runtimeProbe.value = probeResponse.data
     certificate.value = certificateResponse.data || null
     tasks.value = taskResponse.data?.data || []
     if (certificate.value) {
@@ -276,6 +291,7 @@ onBeforeUnmount(() => {
     :on-close="close"
   >
     <div v-loading="loading">
+      <el-alert :title="actualHttpsText" :type="actualHttps?.status === 'responded' ? 'success' : 'warning'" :closable="false" style="margin-bottom: 12px" description="此处为站点 HTTPS；面板自身的 HTTPS 监听单独配置。证书中心保存的证书需要绑定后生效，手工站点配置不会自动变成受管证书。" />
       <el-alert
         :title="t('website.certificateDrawer.acmeTip')"
         type="info"
@@ -301,6 +317,13 @@ onBeforeUnmount(() => {
         </el-descriptions-item>
       </el-descriptions>
 
+      <el-form v-if="certificateEnabled && certificate?.managedId" label-width="110px" style="max-width: 620px">
+        <el-form-item :label="t('website.certificateDrawer.forceHttps')">
+          <el-switch v-model="form.forceHttps" :disabled="!canBindExisting || submitting || !!activeTask" />
+          <el-button type="primary" plain style="margin-left: 12px" :loading="submitting" :disabled="!canBindExisting || !!activeTask || form.forceHttps === certificate.forceHttps" @click="applyHttps">{{ t('common.save') }}</el-button>
+          <span class="form-tip">适用于当前已绑定证书，无需重新签发。</span>
+        </el-form-item>
+      </el-form>
       <el-form class="certificate-form" label-width="110px" style="max-width: 620px">
         <template v-if="canBindExisting">
           <el-form-item :label="t('website.certificateDrawer.existingCertificate')">

@@ -1280,7 +1280,9 @@ loadServiceStatuses()
           </el-tag>
         </template>
         <template #ssl="{ row }">
-          <el-tag v-if="row.ssl_enabled" class="website-chip" :type="row.certificate_status === 'active' ? 'success' : 'warning'">
+          <el-tag v-if="row.ssl_config_source === 'external_config'" class="website-chip" type="warning">外部 HTTPS 已配置</el-tag>
+          <el-tag v-else-if="row.ssl_config_known && !row.ssl_configured && row.ssl_enabled" class="website-chip" type="danger">绑定与配置不一致</el-tag>
+          <el-tag v-else-if="row.ssl_enabled" class="website-chip" :type="row.certificate_status === 'active' ? 'success' : 'warning'">
             {{ row.certificate_status === 'active' ? $t('common.enabled') : row.certificate_status === 'expired' ? $t('website.expired') : $t('website.expiringSoon') }}
           </el-tag>
           <el-tag v-else class="website-chip" type="info">{{ $t('common.disabled') }}</el-tag>
