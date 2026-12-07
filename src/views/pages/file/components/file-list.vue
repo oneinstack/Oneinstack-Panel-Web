@@ -1042,6 +1042,7 @@ const conf = reactive({
   },
   fileDialog: {
     row: {} as any,
+    permanent: false,
     show: false,
     type: "delete",
     title: t("file.deleteFile", "Delete file"),
@@ -1062,6 +1063,7 @@ const conf = reactive({
         return;
       switch (type) {
         case "delete":
+          conf.fileDialog.permanent = false;
           conf.fileDialog.row = row;
           conf.fileDialog.title = t("file.deleteFile", "Delete file");
           conf.fileDialog.confirmText = t("common.confirm", "Confirm");
@@ -1126,10 +1128,13 @@ const conf = reactive({
       }
       if (!(await ensurePathMutationAllowed(conf.fileDialog.row, "delete"))) return;
       const path = conf.path.join("/").replace(/\/\//g, "/");
+      const targetPath = `${path === "/" ? "" : path}/${conf.fileDialog.row.name}`;
       await Api.deleteFile({
-        path: `${path === "/" ? "" : path}/${conf.fileDialog.row.name}`,
+        path: targetPath,
+        permanent: conf.fileDialog.permanent,
+        confirmPath: conf.fileDialog.permanent ? targetPath : undefined,
       });
-      ElMessage.success(t("file.movedToTrash", "Moved to trash"));
+      ElMessage.success(conf.fileDialog.permanent ? t('file.permanentlyDeleted', 'Permanently deleted') : t("file.movedToTrash", "Moved to trash"));
       conf.fileDialog.close();
       conf.refresh();
     },
@@ -1525,9 +1530,12 @@ const capacityUsedPercent = computed(() => {
   const total = Number(conf.capacity?.diskTotalBytes || 0);
   const available = Number(conf.capacity?.diskAvailableBytes || 0);
   if (total <= 0) return 0;
+  const used = Number(conf.capacity?.diskUsedBytes ?? Math.max(0, total - available));
+  const usable = used + available;
+  if (usable <= 0) return 0;
   return Math.max(
     0,
-    Math.min(100, Math.round(((total - available) / total) * 100)),
+    Math.min(100, Math.round((used / usable) * 100)),
   );
 });
 const archiveTaskList = computed(() =>
@@ -1705,7 +1713,16 @@ const archiveTaskRunningCount = computed(
       </div>
 
       <div class="command-bar__secondary">
-        <div v-if="conf.capacity" class="capacity-compact">
+        <div
+          v-if="conf.capacity"
+          class="capacity-compact"
+          :title="t('file.capacityDetails', 'Available: {available}; filesystem reserved: {filesystem}; safety reserve: {safety}; pending writes: {pending}', {
+            available: formatBytes(conf.capacity.diskAvailableBytes),
+            filesystem: formatBytes(conf.capacity.filesystemReservedBytes || 0),
+            safety: formatBytes(conf.capacity.minFreeBytes),
+            pending: formatBytes(conf.capacity.reservedBytes)
+          })"
+        >
           <div class="capacity-compact__label">
             <span>{{ t("file.disk", "Disk") }} {{ capacityUsedPercent }}%</span>
             <strong
@@ -1717,6 +1734,12 @@ const archiveTaskRunningCount = computed(
             <span :style="{ width: `${capacityUsedPercent}%` }" />
           </div>
         </div>
+        <el-button
+          v-if="conf.capacity && canFilePermission('delete') && (capacityUsedPercent >= 90 || Number(conf.capacity.writableBytes || 0) < Number(conf.capacity.minFreeBytes || 0))"
+          link
+          type="warning"
+          @click="emit('open-trash')"
+        >{{ t('file.lowSpaceTrash', 'Low space: review trash') }}</el-button>
         <el-tooltip
           v-if="canFilePermission('archive')"
           :content="t('file.tasks', 'Tasks')"
@@ -2359,7 +2382,7 @@ const archiveTaskRunningCount = computed(
       <template v-if="conf.fileDialog.type === 'delete'">
         <el-alert
           :title="
-            t(
+            conf.fileDialog.permanent ? t('file.permanentDeleteWarning', 'Permanently delete this item without moving it to trash? This cannot be undone.') : t(
               'file.trashConfirmTip',
               'Move the selected file to trash? It can be restored later.',
             )
@@ -2368,6 +2391,7 @@ const archiveTaskRunningCount = computed(
           show-icon
           :closable="false"
         />
+        <el-checkbox v-model="conf.fileDialog.permanent" style="margin-top: 14px">{{ t('file.permanentDelete', 'Permanently delete') }}</el-checkbox>
         <div class="flex items-center" style="gap: 10px; margin-top: 20px">
           <v-s-icon
             :name="conf.fileDialog.row?.isDir ? 'folder' : 'txt'"

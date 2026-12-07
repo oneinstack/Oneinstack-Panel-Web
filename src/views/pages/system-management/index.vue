@@ -195,10 +195,11 @@ const formatDateTime = (value?: number | string) => {
 }
 
 const usagePercent = (device: SystemDiskDevice) => {
-  const total = Number(device.totalBytes || 0)
   const used = Number(device.usedBytes || 0)
-  if (!total) return 0
-  return Math.min(100, Math.max(0, Number(((used / total) * 100).toFixed(2))))
+  const available = Number(device.freeBytes || 0)
+  const usable = used + available
+  if (!usable) return 0
+  return Math.min(100, Math.max(0, Number(((used / usable) * 100).toFixed(2))))
 }
 
 const loadProcesses = async () => {

@@ -1,4 +1,10 @@
 export default {
+  permanentDelete: "彻底删除",
+  permanentlyDeleted: "已彻底删除",
+  permanentDeleteWarning: "将彻底删除此项，不进入回收站，无法恢复。是否继续？",
+  lowSpaceTrash: "空间紧张：检查回收站",
+  trashPayloadBytes: "可见回收站条目逻辑大小",
+
   title: '文件',
   create: '创建',
   upload: '上传',
@@ -161,6 +167,7 @@ export default {
   filterCurrentDirectory: '筛选当前目录',
   deepSearch: '深度搜索',
   disk: '磁盘',
+  capacityDetails: '可用：{available}；文件系统预留：{filesystem}；安全余量：{safety}；待写入预占：{pending}',
   pasteNow: '立即粘贴',
   terminal: '终端',
   fileViewSwitch: '文件视图切换',

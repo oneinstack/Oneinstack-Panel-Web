@@ -1,4 +1,10 @@
 export default {
+  permanentDelete: "Permanently delete",
+  permanentlyDeleted: "Permanently deleted",
+  permanentDeleteWarning: "Permanently delete this item without moving it to trash? This cannot be undone.",
+  lowSpaceTrash: "Low space: review trash",
+  trashPayloadBytes: "Visible trash payload size",
+
   title: 'Files',
   create: 'Create',
   upload: 'Upload',
@@ -161,6 +167,7 @@ export default {
   filterCurrentDirectory: 'Filter current directory',
   deepSearch: 'Deep search',
   disk: 'Disk',
+  capacityDetails: 'Available: {available}; filesystem reserved: {filesystem}; safety reserve: {safety}; pending writes: {pending}',
   pasteNow: 'Paste now',
   terminal: 'Terminal',
   fileViewSwitch: 'File view switch',

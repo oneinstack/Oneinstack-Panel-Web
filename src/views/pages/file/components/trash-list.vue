@@ -54,12 +54,16 @@ const state = reactive({
   items: [] as TrashEntry[],
   capacity: null as CapacityStatus | null,
   retentionDays: 0,
+  trashBytes: 0,
+  trashBytesComplete: false,
   load: async () => {
     if (!canReadFile.value) return
     state.loading = true
     try {
       const [{ data: trash }, { data: storage }] = await Promise.all([Api.getTrashList(), Api.getFileCapacity()])
       state.items = trash.items ?? []
+      state.trashBytes = Number(trash.bytes ?? 0)
+      state.trashBytesComplete = trash.bytesComplete === true
       state.capacity = storage.capacity ?? null
       state.retentionDays = storage.trashRetentionDays ?? 0
     } finally {
@@ -131,6 +135,10 @@ watch(
     class="trash-dialog"
   >
     <div class="trash-summary">
+      <div class="summary-item">
+        <span class="summary-label">{{ t('file.trashPayloadBytes', 'Visible trash payload size') }}</span>
+        <strong>{{ state.trashBytesComplete ? '' : '≥ ' }}{{ formatBytes(state.trashBytes) }}</strong>
+      </div>
       <div class="summary-item">
         <span class="summary-label">{{ t('file.trashDialog.trashFiles', 'Trash files') }}</span>
         <strong>{{ state.items.length }}</strong>
