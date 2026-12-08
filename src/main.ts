@@ -10,12 +10,8 @@ import { createApp } from 'vue'
 import App from './App.vue'
 import './styles/index.less'
 import Config from './utils/Config'
-import { isDynamicImportError, reloadOnceForChunkFailure } from './utils/chunk-reload'
-
-window.addEventListener('unhandledrejection', (event) => {
-  if (!isDynamicImportError(event.reason)) return
-  if (reloadOnceForChunkFailure()) event.preventDefault()
-})
+// Route failures are recovered by router.onError only while that navigation
+// is still current. A rejected background import must not reload another page.
 
 const app = createApp(App)
 //#ifvar-dev
