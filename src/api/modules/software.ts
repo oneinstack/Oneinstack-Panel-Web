@@ -23,6 +23,10 @@ export interface InstallAdvice {
 }
 
 export const softwareApi = {
+	/** 通过现有持久任务重新发现并修复外部组件元数据。 */
+	refreshSoftwareDiscovery: (repairWebsites = false, configureLogRotation = false) => http.post('/soft/services/refresh', configureLogRotation
+		? { configureLogRotation: true, confirm: 'CONFIGURE LOG ROTATION' }
+		: repairWebsites ? { repairWebsites: true, confirm: 'REPAIR WEB RUNTIME' } : {}),
   getSoftwarePhpRuntimes: () => http.get('/soft/php-runtimes'),
   getInstallAdvice: (request: { key: string; version: string; installDir: string; dataDir: string; values: Record<string,string> }) =>
     http.post<{ data: InstallAdvice }>("/soft/install/advice", request, { silentError: true }),

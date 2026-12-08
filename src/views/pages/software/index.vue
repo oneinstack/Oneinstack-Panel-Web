@@ -5,10 +5,12 @@ import AllSoft from './components/all.vue'
 import SearchInput from '@/components/search-input.vue'
 import { TabsPaneContext } from 'element-plus'
 import { Api } from '@/api/modules'
-import { ElMessage } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import i18n from '@/lang'
 import System from '@/utils/System'
 import { hasSoftwareButtonAccess } from './access'
+import { useConfigStore } from '@/stores/modules/config'
+import { useSoftwareTaskStore } from '@/stores/modules/softwareTask'
 
 export interface ChildProps {
   list: any[]
@@ -16,6 +18,7 @@ export interface ChildProps {
 
 export interface ChildEmits {
   (event: 'refresh'): void
+  (event: 'discover'): void
 }
 
 interface SoftwareCategory {
@@ -30,6 +33,40 @@ const t = (key: string, fallback?: string, params?: Record<string, any>) => {
 }
 
 const pageLoading = ref(true)
+const discoveryLoading = ref(false)
+const canRefreshDiscovery = computed(() => useConfigStore().isAdministrator())
+const refreshDiscovery = async (repairWebsites = false, configureLogRotation = false) => {
+  if (discoveryLoading.value) return
+  if (repairWebsites || configureLogRotation) {
+    try {
+      await ElMessageBox.confirm(
+        configureLogRotation
+          ? t('software.configureLogRotationConfirm', 'Configure daily rotation for website access/error logs and reopen them through the current verified service. Existing administrator rules are preserved. This action requires the OS logrotate package and does not rotate logs immediately.')
+          : t('software.repairWebOwnershipConfirm', 'Migrate managed Nginx/OpenResty/Tengine site configurations to the current verified engine, validate and reload it, then update site ownership. Original configurations are retained for rollback. Apache, Caddy and adopted sites are not converted.'),
+        configureLogRotation ? t('software.configureLogRotation', 'Configure log rotation') : t('software.repairWebOwnership', 'Repair website ownership'),
+        { type: 'warning', confirmButtonText: t('common.confirm', 'Confirm'), cancelButtonText: t('common.cancel', 'Cancel') }
+      )
+    } catch { return }
+  }
+  discoveryLoading.value = true
+  try {
+    const { data } = await Api.refreshSoftwareDiscovery(repairWebsites, configureLogRotation)
+    const task = data?.task
+    if (task?.id) {
+      useSoftwareTaskStore().upsert(task)
+      useSoftwareTaskStore().connect(task.id)
+      ElMessage.success(t('software.discoverySubmitted', 'Discovery task submitted. View progress in the task center.'))
+    } else {
+      ElMessage.success(t('software.discoveryComplete', 'Discovery complete.'))
+    }
+    await conf.list.getData()
+  } finally {
+    discoveryLoading.value = false
+  }
+}
+const handleMaintenanceCommand = (command: string) => {
+  void refreshDiscovery(command === 'repair', command === 'rotation').catch(() => undefined)
+}
 const canReadSoftware = computed(() => hasSoftwareButtonAccess('read'))
 let latestListRequest = 0
 let initialCatalogPollTimer: number | undefined
@@ -360,12 +397,23 @@ const catalogDetail = computed(() => {
           </el-tabs>
           <div class="search-wrap">
             <search-input v-model="conf.list.params.name" :placeholder="$t('common.searchKeywordPlaceholder')" @search="conf.list.onSearch" />
+            <el-dropdown v-if="canRefreshDiscovery" :disabled="discoveryLoading" @command="handleMaintenanceCommand">
+              <el-button :loading="discoveryLoading">{{ t('software.maintenance', 'Maintenance') }}</el-button>
+              <template #dropdown>
+                <el-dropdown-menu>
+                  <el-dropdown-item command="discover">{{ t('software.refreshDiscovery', 'Refresh discovery') }}</el-dropdown-item>
+                  <el-dropdown-item command="repair">{{ t('software.repairWebOwnership', 'Repair website ownership') }}</el-dropdown-item>
+                  <el-dropdown-item command="rotation">{{ t('software.configureLogRotation', 'Configure log rotation') }}</el-dropdown-item>
+                </el-dropdown-menu>
+              </template>
+            </el-dropdown>
           </div>
         </div>
         <component
           :is="conf.dataTypelist[conf.activeIndex].component"
           :list="conf.list.data"
           @refresh="conf.list.getData"
+          @discover="handleMaintenanceCommand('discover')"
         />
         <div class="pagination">
           <el-pagination
@@ -422,9 +470,17 @@ const catalogDetail = computed(() => {
 }
 
 .search-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   min-width: 0;
   width: 100%;
   padding: 0;
+}
+
+.search-wrap > :first-child {
+  flex: 1;
+  min-width: 0;
 }
 
 .pagination {

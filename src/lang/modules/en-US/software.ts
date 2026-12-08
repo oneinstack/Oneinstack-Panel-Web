@@ -1,4 +1,13 @@
 export default {
+  maintenance: 'Maintenance',
+  configureLogRotation: 'Configure log rotation',
+  configureLogRotationConfirm: 'Configure daily rotation for website access/error logs and reopen them through the current verified service. Existing administrator rules are preserved. This action requires the OS logrotate package and does not rotate logs immediately.',
+  refreshDiscovery: 'Refresh discovery',
+  uninstallAdoptedPreserve: 'Uninstall and preserve data',
+  discoverySubmitted: 'Discovery task submitted. View progress in the task center.',
+  discoveryComplete: 'Discovery complete.',
+  repairWebOwnership: 'Repair website ownership',
+  repairWebOwnershipConfirm: 'Migrate managed sites to the verified current engine, validate and reload it, then update ownership. Complete configurations are preserved within the Nginx family. Apache/Caddy conversion requires a fully reproducible Panel template; handwritten configurations and adopted sites require manual migration. Original configurations are retained for rollback.',
   configureSshProtection: 'Configure SSH protection',
   phpRuntime: 'PHP runtime',
   installParallelPhp: 'Install parallel PHP',

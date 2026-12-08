@@ -8,6 +8,7 @@ import CustomForm, { type FormItem, type Props as FormProps } from '@/components
 import { HttpRequestError } from '@/api'
 import { Api } from '@/api/modules'
 import { useSoftwareTaskStore, type SoftwareTask } from '@/stores/modules/softwareTask';
+import { useConfigStore } from '@/stores/modules/config'
 import InstallTaskDrawer from './InstallTaskDrawer.vue'
 import InstallResourceAdvice from './InstallResourceAdvice.vue'
 import ServiceConfigDrawer from './ServiceConfigDrawer.vue'
@@ -323,8 +324,10 @@ const serviceStateType = (status?: ComponentServiceStatus) => {
   return 'info'
 }
 
-const canManageService = (_item: any, _status?: ComponentServiceStatus) =>
-  canReadSoftware.value && canManageSoftwareService.value
+const canManageService = (_item: any, status?: ComponentServiceStatus) =>
+  canReadSoftware.value && canManageSoftwareService.value && !!status?.availableActions?.length
+
+const canRefreshDiscovery = computed(() => useConfigStore().isAdministrator())
 
 const loadServiceStatuses = async () => {
   if (!canReadSoftware.value || !canReadSoftwareService.value) {
@@ -1035,11 +1038,11 @@ const selectArchiveRetention = async (): Promise<30 | 0 | null> => {
 }
 
 const handleUninstall = async (item: any) => {
-  if (isScriptAdopted(item) || submitting.value || !canReadSoftware.value || !canUninstallSoftware.value) return
+  if (submitting.value || !canReadSoftware.value || !canUninstallSoftware.value) return
   const version = item.install_version || item.versions?.[0] || ''
-  const dataPolicy = await selectUninstallDataPolicy()
+  const dataPolicy = isScriptAdopted(item) ? 'preserve' : await selectUninstallDataPolicy()
   if (!dataPolicy) return
-  const archiveRetentionDays = supportsArchiveRetention(item) ? await selectArchiveRetention() : 0
+  const archiveRetentionDays = !isScriptAdopted(item) && supportsArchiveRetention(item) ? await selectArchiveRetention() : 0
   if (archiveRetentionDays === null) return
   submitting.value = true
   try {
@@ -1278,8 +1281,9 @@ watch(
               show-icon
               class="security-warning"
             >
-              <template v-if="item.key === 'fail2ban' && canUpdateSoftware && !activeTask(item)" #default>
-                <el-button type="primary" link :disabled="submitting" @click="openInstallForm(item, item.install_version || '', 'upgrade'); installForm.value['enable-sshd-jail'] = 'true'">{{ t('software.configureSshProtection') }}</el-button>
+              <template #default>
+                <el-button v-if="isScriptAdopted(item) && canRefreshDiscovery" type="primary" link :disabled="submitting || !!activeTask(item)" @click="emit('discover')">{{ t('software.refreshDiscovery') }}</el-button>
+                <el-button v-if="item.key === 'fail2ban' && canUpdateSoftware && !activeTask(item)" type="primary" link :disabled="submitting" @click="openInstallForm(item, item.install_version || '', 'upgrade'); installForm.value['enable-sshd-jail'] = 'true'">{{ t('software.configureSshProtection') }}</el-button>
               </template>
             </el-alert>
 
@@ -1337,7 +1341,7 @@ watch(
                   <el-button
                     v-if="serviceStatus(item)?.state !== 'running'"
                     size="small"
-                    :disabled="!!activeTask(item) || serviceStatus(item)?.busy"
+                    :disabled="!!activeTask(item) || serviceStatus(item)?.busy || !serviceActionAllowed(serviceStatus(item), 'start')"
                     @click="handleServiceAction(item, 'start')"
                   >
                     {{ t('software.actionLabels.start', 'Start') }}
@@ -1345,14 +1349,14 @@ watch(
                   <el-button
                     v-if="serviceStatus(item)?.state === 'running'"
                     size="small"
-                    :disabled="!!activeTask(item) || serviceStatus(item)?.busy"
+                    :disabled="!!activeTask(item) || serviceStatus(item)?.busy || !serviceActionAllowed(serviceStatus(item), 'stop')"
                     @click="handleServiceAction(item, 'stop')"
                   >
                     {{ t('software.actionLabels.stop', 'Stop') }}
                   </el-button>
                   <el-button
                     size="small"
-                    :disabled="!!activeTask(item) || serviceStatus(item)?.busy"
+                    :disabled="!!activeTask(item) || serviceStatus(item)?.busy || !serviceActionAllowed(serviceStatus(item), 'restart')"
                     @click="handleServiceAction(item, 'restart')"
                   >
                     {{ t('software.actionLabels.restart', 'Restart') }}
@@ -1432,13 +1436,13 @@ watch(
                     {{ componentPackageUpdate(item) ? t('software.updateComponentPackage', 'Update component') : t('software.upgrade', 'Upgrade') }}
                   </button>
                   <button
-                    v-if="!isScriptAdopted(item) && canUninstallSoftware"
+                    v-if="canUninstallSoftware"
                     type="button"
                     class="btn uninstall"
                     :disabled="submitting"
                     @click="handleUninstall(item)"
                   >
-                    {{ t('software.uninstall', 'Uninstall') }}
+                    {{ isScriptAdopted(item) ? t('software.uninstallAdoptedPreserve') : t('software.uninstall', 'Uninstall') }}
                   </button>
                 </template>
                 <template v-else-if="!activeTask(item) && !isInstalled(item)">

@@ -1,4 +1,13 @@
 export default {
+  maintenance: '维护',
+  configureLogRotation: '配置日志轮转',
+  configureLogRotationConfirm: '为网站访问和错误日志配置每日轮转，通过当前已验证的服务重新打开日志文件。保留管理员现有规则；需要系统已安装 logrotate，本次不会立即轮转日志。',
+  refreshDiscovery: '刷新发现',
+  uninstallAdoptedPreserve: '保留数据卸载',
+  discoverySubmitted: '发现任务已提交，可在任务中心查看进度。',
+  discoveryComplete: '发现扫描完成。',
+  repairWebOwnership: '修复网站归属',
+  repairWebOwnershipConfirm: '将面板管理的站点迁移至当前已验证的引擎，校验并重载后更新归属。Nginx/OpenResty/Tengine 间保留完整配置；涉及 Apache/Caddy 时仅转换可完整重建的面板模板，手写配置和外部接管站点需人工迁移。保留原配置供回滚。',
   configureSshProtection: '确认配置 SSH 防护',
   phpRuntime: 'PHP 运行时',
   installParallelPhp: '并行安装 PHP',
