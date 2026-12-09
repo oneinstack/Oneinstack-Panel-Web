@@ -1,7 +1,6 @@
 export default {
   categorySelector: "Software category",
   correctFormErrors: "Complete the highlighted form fields before continuing.",
-  appDetails: "View {name} details",
   emptySearchHint: "Try another keyword or clear the current filters.",
   clearFilters: "Clear filters",
 
@@ -17,6 +16,10 @@ export default {
   configureSshProtection: 'Configure SSH protection',
   phpRuntime: 'PHP runtime',
   installParallelPhp: 'Install parallel PHP',
+  phpMigrateWebsites: 'Migrate websites',
+  phpMigrateWebsite: 'Migrate PHP',
+  phpMigrationNeedsRuntime: 'Install and start a managed parallel PHP runtime before migrating websites.',
+  phpWebsiteMigrationNote: 'Preview and publish each website’s new PHP version, then verify the site. Select the previous version to roll back. Review FastCGI bindings in the configuration of script-adopted websites.',
   advice: {
     effective: 'This version will apply {value} {unit}. The installation preview uses this value.',
     "title": "Host installation advice",

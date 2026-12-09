@@ -1,7 +1,6 @@
 export default {
   categorySelector: "软件分类",
   correctFormErrors: "请先完善表单中标出的项目",
-  appDetails: "查看 {name} 详情",
   emptySearchHint: "试试其他关键词，或清空当前筛选条件。",
   clearFilters: "清空筛选",
 
@@ -17,6 +16,10 @@ export default {
   configureSshProtection: '确认配置 SSH 防护',
   phpRuntime: 'PHP 运行时',
   installParallelPhp: '并行安装 PHP',
+  phpMigrateWebsites: '迁移网站',
+  phpMigrateWebsite: '迁移 PHP',
+  phpMigrationNeedsRuntime: '请先并行安装并启动受管 PHP，再迁移网站。',
+  phpWebsiteMigrationNote: '逐站选择新 PHP 版本并预览发布，验证访问后再迁移下一站。需要回滚时可选回原版本。脚本接管的网站请在配置中核对 FastCGI 绑定。',
   advice: {
     effective: '该版本实际生效 {value} {unit}，安装预览将采用此值。',
     "title": "本机安装建议",

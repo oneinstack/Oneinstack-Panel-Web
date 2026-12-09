@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
-import { ElMessage, ElMessageBox, FormInstance } from 'element-plus'
+import { ElMessage, FormInstance } from 'element-plus'
 import { useRoute } from 'vue-router'
 import { ChildEmits, ChildProps } from '../index.vue'
 import CustomDrawer from '@/components/custom-drawer.vue'
@@ -19,6 +19,7 @@ import { hasSoftwareButtonAccess } from '../access'
 import System from '@/utils/System'
 import { hasOperationAccess } from '@/utils/access'
 import { hasDatabaseButtonAccess } from '../../database/access'
+import { hasWebsiteButtonAccess } from '../../website/access'
 import { openPhpMyAdmin } from '@/utils/phpMyAdmin'
 
 const softwareTaskStore = useSoftwareTaskStore()
@@ -285,15 +286,6 @@ const taskStatusLabel = (task?: SoftwareTask) => {
 }
 
 const serviceStatus = (item: any) => serviceStatuses.value[item.key]
-const showSoftwareDetails = (item: any) => {
-  const version = serviceStatus(item)?.runtimeVersion || item.runtime_version
-  const message = [localizedSoftwareDescription(item), version ? t('software.runtimeVersion', 'Runtime version {version}', { version }) : ''].filter(Boolean).join('\n\n')
-  void ElMessageBox.alert(message || item.name, item.name, { confirmButtonText: t('common.close', 'Close'), closeOnPressEscape: true, closeOnClickModal: true }).catch(() => undefined)
-}
-const openCardDetails = (event: MouseEvent, item: any) => {
-  if (!(event.target instanceof Element) || event.target.closest('button,a,input,textarea,select,[role=button],[role=switch]')) return
-  showSoftwareDetails(item)
-}
 const isExternalService = (item: any) => serviceStatus(item)?.packageSource === 'external'
 const isInstalled = (item: any) =>
   item.installed === true || serviceStatus(item)?.installed === true
@@ -413,6 +405,7 @@ const handleServiceAction = async (item: any, action: ServiceAction) => {
     const { data: result } = await submitOperation('software.service_action', {
       component: status.component,
       softwareKey: status.softwareKey,
+      version: item.key === 'php' ? status.recordedVersion || item.install_version : undefined,
       action
     })
     softwareTaskStore.acceptCreated(result, {
@@ -801,7 +794,8 @@ const openInstallForm = (
   item: any,
   requestedVersion = '',
   operation: 'install' | 'upgrade' = 'install',
-  credentials: Record<string, string> = {}
+  credentials: Record<string, string> = {},
+  parallelPHP = false
 ) => {
   installError.value = ''
   if (!item || !ensureInstallVersions(item)) return
@@ -811,9 +805,10 @@ const openInstallForm = (
   adviceValues.value = {}
   installVersions.value = getInstallVersions(item)
   const explicitSecurityMigration = operation === 'upgrade' && !!item.securityWarning && !item.recommendedVersion
-  installRecommendedVersion.value = explicitSecurityMigration ? '' : String(recommendedVersion(item) || '').trim()
+  const chooseVersionExplicitly = explicitSecurityMigration || (parallelPHP && !requestedVersion)
+  installRecommendedVersion.value = chooseVersionExplicitly ? '' : String(recommendedVersion(item) || '').trim()
   const preferredVersion = requestedVersion || item.install_version || recommendedVersion(item)
-  const version = explicitSecurityMigration ? '' : installVersions.value.includes(preferredVersion)
+  const version = chooseVersionExplicitly ? '' : installVersions.value.includes(preferredVersion)
     ? preferredVersion
     : installVersions.value[0] || ''
   Object.keys(installForm.value).forEach((key) => {
@@ -821,8 +816,12 @@ const openInstallForm = (
   })
   installForm.value.key = item.key
   installForm.value.version = version
-  const config = [...parseParams(item.params)]
-  if ((explicitSecurityMigration || adviceEnabled.value) && !config.some(isSoftwareVersionField)) {
+  if (parallelPHP) installForm.value['parallel-runtime'] = 'true'
+  const parallelFields = ['parallelruntime', 'migrateexternalphp', 'migrateexternalconfirm', 'installdir', 'logdir', 'socketpath']
+  const config = parseParams(item.params).filter(field =>
+    !parallelPHP || !parallelFields.includes(normalizeInstallFieldToken(field?.key))
+  )
+  if ((explicitSecurityMigration || adviceEnabled.value || parallelPHP) && !config.some(isSoftwareVersionField)) {
     config.unshift({ key: 'software-version', name: t('software.selectVersion', 'Select an available software version'), required: true })
   }
   installForm.items = config
@@ -851,7 +850,7 @@ const openInstallForm = (
   drawer.size = installForm.items.length <= 2
     ? 'min(620px, 94vw)'
     : 'min(760px, 94vw)'
-  drawer.title = showPackageUpdateHint.value ? t('software.updateComponentPackage', 'Update component') : t(
+  drawer.title = parallelPHP ? t('software.installParallelPhp') : showPackageUpdateHint.value ? t('software.updateComponentPackage', 'Update component') : t(
     operation === 'upgrade' ? 'software.upgradeTitle' : 'software.installTitle',
     operation === 'upgrade' ? 'Upgrade {name}' : 'Install {name}',
     { name: item.name }
@@ -1096,6 +1095,30 @@ const previewUninstall = async () => {
   await executeUninstall(item, dataPolicy, supportsArchiveRetention(item) ? archiveRetentionDays : 0)
 }
 
+const openAdoptedPHPInstall = (item: any) => {
+  const capability = item.phpParallelInstall
+  if (!canReadSoftware.value || !canInstallSoftware.value || !capability?.versions?.length || activeTask(item)) return
+  openInstallForm({ ...item, versions: capability.versions, recommendedVersion: capability.recommendedVersion },
+    capability.recommendedVersion || '', 'install', {}, true)
+}
+
+const canMigratePHPWebsites = computed(() => hasWebsiteButtonAccess('read') && hasWebsiteButtonAccess('settings'))
+const checkingPHPMigration = ref(false)
+const openPHPWebsiteMigration = async () => {
+  if (!canMigratePHPWebsites.value || checkingPHPMigration.value) return
+  checkingPHPMigration.value = true
+  try {
+    const { data } = await Api.getWebsitePhpRuntimes()
+    if (!Array.isArray(data) || !data.some(runtime => runtime.ready && runtime.parallel)) {
+      ElMessage.info(t('software.phpMigrationNeedsRuntime'))
+      return
+    }
+    await System.router.push({ path: '/website', query: { phpMigration: '1' } })
+  } finally {
+    checkingPHPMigration.value = false
+  }
+}
+
 const handleNginxMigration = async (item: any) => {
   if (!isScriptAdopted(item) || item.component !== 'nginx' || submitting.value || !canReadSoftware.value || !canUpdateSoftware.value) return
   submitting.value = true
@@ -1280,7 +1303,7 @@ watch(
     <div class="list">
       <template v-if="list.length">
         <div v-for="item in list" :key="item.key" class="item">
-          <div class="item-inner" @click="openCardDetails($event, item)">
+          <div class="item-inner">
             <div class="sundry">
               <div class="icon">
                 <img v-if="item.icon" :src="item.icon" alt="" />
@@ -1288,7 +1311,7 @@ watch(
               </div>
               <div class="content">
                 <div>
-                  <button type="button" class="menuTitle software-details-trigger" :aria-label="t('software.appDetails', 'View {name} details', { name: item.name })" @click="showSoftwareDetails(item)">{{ item.name }}</button>
+                  <span class="menuTitle">{{ item.name }}</span>
                   <span v-if="item.tags" class="remark">（{{ localizedSoftwareTags(item.tags) }}）</span>
                   <span
                     v-if="activeTask(item) && canReadSoftwareTask"
@@ -1470,6 +1493,10 @@ watch(
                 <template v-else-if="!activeTask(item) && isInstalled(item)">
                   <el-button v-if="item.key === 'phpmyadmin' && canAccessPhpMyAdmin" type="primary" link @click="openPhpMyAdmin()">{{ $t('database.phpMyAdmin.open') }}</el-button>
                   <button v-if="item.key === 'php' && !isScriptAdopted(item) && canInstallSoftware" type="button" class="btn" :disabled="item.installable === false || submitting" @click="openInstallForm(item); installForm.value['parallel-runtime'] = 'true'">{{ t('software.installParallelPhp') }}</button>
+                  <template v-if="item.key === 'php' && isScriptAdopted(item)">
+                    <button v-if="item.phpParallelInstall?.versions?.length && canInstallSoftware" type="button" class="btn" :disabled="submitting" @click="openAdoptedPHPInstall(item)">{{ t('software.installParallelPhp') }}</button>
+                    <button v-if="canMigratePHPWebsites" type="button" class="btn" :disabled="checkingPHPMigration" @click="openPHPWebsiteMigration">{{ t('software.phpMigrateWebsites') }}</button>
+                  </template>
                   <button
                     v-if="isScriptAdopted(item) && item.component === 'nginx' && canReadSoftware && canUpdateSoftware"
                     type="button"
@@ -2029,9 +2056,6 @@ watch(
   }
 }
 
-.software-details-trigger { cursor: pointer; text-align: left; }
-.software-details-trigger:hover { text-decoration: underline; }
-.item-inner { cursor: pointer; }
 .no-data img { width: 96px; height: 96px; object-fit: contain; }
 .no-data small { max-width: 280px; text-align: center; }
 .no-data {
