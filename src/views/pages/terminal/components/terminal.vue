@@ -8,7 +8,7 @@
       </div>
       <div class="terminal-actions">
         <div v-if="status" class="terminal-hints">
-          <el-popover placement="bottom-end" trigger="hover" :width="330">
+          <el-popover placement="bottom-end" trigger="click" :width="330">
             <template #reference>
               <button class="terminal-hint is-warning" type="button">
                 <el-icon><WarningFilled /></el-icon>
@@ -32,7 +32,7 @@
             </div>
           </el-popover>
 
-          <el-popover placement="bottom-end" trigger="hover" :width="330">
+          <el-popover placement="bottom-end" trigger="click" :width="330">
             <template #reference>
               <button class="terminal-hint is-audit" type="button">
                 <el-icon><Lock /></el-icon>
@@ -493,6 +493,14 @@ const connectTerminal = async () => {
   connecting.value = true
   connectionState.value = 'connecting'
   try {
+    await loadStatus(true)
+    if (disposed || attempt !== connectionAttempt) return
+    if (statusReadFailed.value || !terminalAvailable.value) {
+      connecting.value = false
+      connectionState.value = 'disconnected'
+      ElMessage.error(status.value?.reason || t('terminal.statusReadFailed', 'Failed to read terminal security status'))
+      return
+    }
     const password = await passwordPrompt.value?.open({
       title: t('terminal.passwordPromptTitle', 'Start secure terminal session'),
       message: t('terminal.passwordPromptMessage', 'The terminal runs as an isolated low-privilege user. Enter the current administrator password to complete secondary authentication.'),
@@ -555,11 +563,13 @@ const connectTerminal = async () => {
         terminal?.write(`\r\n\x1b[31m${t('terminal.outputDecodeFailed', 'Failed to decode terminal output.')}\x1b[0m\r\n`)
       }
     }
-    connection.onerror = () => {
+    connection.onerror = async () => {
       if (disposed || socket !== connection) return
       connecting.value = false
       connectionState.value = 'closed'
-      ElMessage.error(t('terminal.connectionFailed', 'Secure terminal connection failed'))
+      await loadStatus(true)
+      if (disposed || attempt !== connectionAttempt) return
+      ElMessage.error([t('terminal.connectionFailed', 'Secure terminal connection failed'), status.value?.reason].filter(Boolean).join(': '))
     }
     connection.onclose = () => {
       if (disposed || socket !== connection) return
@@ -583,7 +593,17 @@ const connectTerminal = async () => {
 
 const disconnectTerminal = () => {
   if (!canUseTerminal.value) return
-  socket?.close(1000, 'user closed terminal')
+  connectionAttempt++
+  passwordPrompt.value?.cancel()
+  if (handshakeTimer !== undefined) window.clearTimeout(handshakeTimer)
+  handshakeTimer = undefined
+  const connection = socket
+  socket = undefined
+  connecting.value = false
+  connectionState.value = 'closed'
+  connection?.close(1000, 'user closed terminal')
+  terminal?.write(`\r\n${t('terminal.sessionClosedMessage', 'Terminal session closed.')}\r\n`)
+  void loadStatus()
 }
 
 const initializeTerminal = async () => {

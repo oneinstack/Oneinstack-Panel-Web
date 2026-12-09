@@ -105,7 +105,7 @@ defineProps<Props>()
       <template #actionColumn="{ row }">
         <el-button link type="primary" :icon="View" @click.stop="onOpenDetail(row)">{{ $t('common.detail') }}</el-button>
         <el-button v-if="canControl" link type="danger" :disabled="actionLoading || row.pid <= 2 || !row.createTime" @click.stop="onTerminate(row)">结束</el-button>
-        <el-dropdown v-if="canControl" :disabled="actionLoading || row.pid <= 2 || !row.createTime" @command="command => onTerminate(row, command !== 'force', command !== 'tree')">
+        <el-dropdown v-if="canControl" :disabled="actionLoading || row.pid <= 2 || !row.createTime" @command="(command: unknown) => onTerminate(row, command !== 'force', command !== 'tree')">
           <el-button link type="danger" :disabled="actionLoading || row.pid <= 2 || !row.createTime" @click.stop>更多结束选项</el-button>
           <template #dropdown><el-dropdown-menu><el-dropdown-item command="tree">结束进程树（SIGTERM）</el-dropdown-item><el-dropdown-item command="force">强制结束（SIGKILL）</el-dropdown-item><el-dropdown-item command="force-tree">强制结束进程树</el-dropdown-item></el-dropdown-menu></template>
         </el-dropdown>
