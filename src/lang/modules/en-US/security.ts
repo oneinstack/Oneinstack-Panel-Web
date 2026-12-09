@@ -1,4 +1,5 @@
 export default {
+  rulePending: 'Pending / unverified',
   title: 'Security',
   systemFirewall: 'System firewall',
   sshManagement: 'SSH management',

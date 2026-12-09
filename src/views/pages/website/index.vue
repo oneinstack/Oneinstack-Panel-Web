@@ -612,6 +612,7 @@ const formatWebsiteExpiration = (value?: string | null) => {
   return Number.isNaN(date.getTime()) ? value : date.toLocaleString(i18n.locale, { hour12: false })
 }
 
+let latestWebsiteListRequest = 0
 const conf = reactive({
   tabs: {
     activeIndex: 0,
@@ -682,6 +683,7 @@ const conf = reactive({
     } as any,
     loading: true,
     getData: async () => {
+      const request = ++latestWebsiteListRequest
       if (!canReadWebsite.value) {
         conf.website.data = []
         conf.website.total = 0
@@ -689,10 +691,14 @@ const conf = reactive({
         return
       }
       conf.website.loading = true
-      const { data: res } = await Api.getWebsiteList(conf.website.params)
-      conf.website.loading = false
-      conf.website.total = res.total
-      conf.website.data = res.data
+      try {
+        const { data: res } = await Api.getWebsiteList({ ...conf.website.params })
+        if (request !== latestWebsiteListRequest) return
+        conf.website.total = res.total
+        conf.website.data = res.data
+      } finally {
+        if (request === latestWebsiteListRequest) conf.website.loading = false
+      }
     },
     handleAdd: () => {
       if (!canCreateWebsite.value) return
@@ -764,7 +770,7 @@ const conf = reactive({
               conf.website.params.page = 1
             }
           }
-          conf.website.getData()
+          await conf.website.getData()
         } catch (error: any) {
           if (isOperationCancelled(error)) return
           ElMessage({
@@ -1291,7 +1297,7 @@ loadServiceStatuses()
     </div>
     <!--创建网站弹窗-->
     <custom-drawer class="website-create-drawer" :visible="conf.drawer.show" :title="conf.drawer.title" :empty-text="$t('common.noData')" :loading="conf.drawer.loading"
-      size="820px" :on-close="conf.drawer.onClose" :on-confirm="conf.drawer.onConfirm">
+      size="820px" :confirm-text="$t('common.operationPreview.title')" :on-close="conf.drawer.onClose" :on-confirm="conf.drawer.onConfirm">
       <el-form v-if="conf.drawer.show && conf.drawer.type === 'add'" label-width="auto">
         <el-form-item :label="t('website.websiteType')">
           <el-select v-model="conf.form.data.value.type" :disabled="conf.drawer.loading" @change="conf.form.instance?.clearValidate()">

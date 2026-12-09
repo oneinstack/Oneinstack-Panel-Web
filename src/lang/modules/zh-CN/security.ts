@@ -1,4 +1,5 @@
 export default {
+  rulePending: '待应用 / 未确认生效',
   title: '安全',
   systemFirewall: '系统防火墙',
   sshManagement: 'SSH管理',

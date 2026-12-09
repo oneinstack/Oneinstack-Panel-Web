@@ -141,11 +141,11 @@ export default {
       redirect: '重定向', proxy: '反向代理', hotlink: '防盗链', tamper: '防篡改', security: '网站安全',
       logs: '网站日志', alerts: '网站告警', other: '其他设置'
     },
-    savePublish: '保存并发布',
-    saveSettings: '保存设置',
+    savePublish: '预览变更',
+    saveSettings: '预览设置变更',
     delete: '删除',
     domainDescription: '一行一个域名，可使用域名:端口；首行作为网站主域名。',
-    saveDomain: '保存域名',
+    saveDomain: '预览域名变更',
     bindingDescription: '把 URL 路径安全映射到网站根目录下的子目录。',
     addBinding: '添加绑定', bindingPath: '访问路径，如 /assets', bindingDirectory: '子目录，如 /public/assets', noBindings: '暂无子目录绑定',
     directoryDescription: '运行目录必须位于网站根目录内，避免访问其他系统目录。',
@@ -155,7 +155,7 @@ export default {
     todayRequests: '今日请求', metricSource: '统计来源', accessLog: '站点访问日志', requestRate: '单请求限速（KB/s）', unlimitedTip: '0 表示不限速。', rateAfter: '传输多少 KB 后开始限速',
     rewriteDescription: '每行一条 rewrite 指令；发布前执行语法检查。',
     documentsDescription: '按从左到右的优先级查找首页文件。', defaultDocuments: '默认文档',
-    configDescription: '当前网站实际运行配置。保存时自动备份、校验并平滑重载。', reread: '重新读取', readAgain: '再次读取', configWarning: '结构化设置再次保存时会重新生成此配置；高级自定义内容请在修改后立即验证网站。', configUnread: '尚未读取运行配置', validatePublish: '校验并发布',
+    configDescription: '当前网站实际运行配置。保存时自动备份、校验并平滑重载。', reread: '重新读取', readAgain: '再次读取', configWarning: '结构化设置再次保存时会重新生成此配置；高级自定义内容请在修改后立即验证网站。', configUnread: '尚未读取运行配置', validatePublish: '校验并预览',
     sslDescription: '申请 ACME 证书、续签、强制 HTTPS 或停用证书。', sslEnabled: 'SSL 已启用', sslDisabled: 'SSL 未启用', certificateExpires: '证书到期：{time}', certificateAvailable: '可以申请或配置网站证书', manageSsl: '管理 SSL',
     phpDescription: '指定本机 Unix Socket 或回环地址 FastCGI 端口。', fastcgiBackend: 'FastCGI 后端', phpWarning: '切换前请确认对应 PHP-FPM 服务已运行；只允许本机 Socket 或回环地址。',
     redirectDescription: '为指定站内路径配置 301、302、307 或 308 跳转。', addRedirect: '添加重定向', redirectSource: '来源 /old', redirectTarget: '目标 /new 或 https://...', noRedirects: '暂无重定向',
@@ -165,7 +165,7 @@ export default {
     securityDescription: '启用基础安全响应头，并拒绝访问敏感目录或文件路径。', securityHeaders: '安全响应头', enable: '启用', deniedPaths: '禁止访问路径',
     logDescription: '查看站点最近日志', accessLogOption: '访问日志', errorLogOption: '错误日志', lines: '{count} 行', noLogs: '当前暂无日志',
     alertsDescription: '今日响应流量达到阈值时，在面板运行日志中产生站点告警。', enableTrafficAlert: '启用流量告警', alertThreshold: '告警阈值（字节）',
-    otherDescription: '管理网站有效期、备注与日志开关。', expirationPlaceholder: '不设置表示永久有效', remark: '网站备注', accessLogLabel: '访问日志', errorLogLabel: '错误日志', recordAccessLog: '记录访问日志', recordErrorLog: '记录错误日志', saveLogs: '保存日志设置', saveProfile: '保存基本设置',
+    otherDescription: '管理网站有效期、备注与日志开关。', expirationPlaceholder: '不设置表示永久有效', remark: '网站备注', accessLogLabel: '访问日志', errorLogLabel: '错误日志', recordAccessLog: '记录访问日志', recordErrorLog: '记录错误日志', saveLogs: '预览日志配置', saveProfile: '预览基本信息变更',
     published: { binding: '子目录绑定已发布', directory: '网站目录设置已发布', access: '访问限制已发布', traffic: '流量限制已发布', rewrite: '伪静态规则已发布', documents: '默认文档已发布', php: 'PHP 运行环境已切换', redirect: '重定向规则已发布', proxy: '反向代理规则已发布', hotlink: '防盗链设置已发布', tamper: '防篡改设置已更新', security: '网站安全设置已发布', alerts: '网站告警设置已更新', logs: '日志设置已发布' }
   },
   certificateDrawer: {

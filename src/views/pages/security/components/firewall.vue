@@ -1772,6 +1772,7 @@ onMounted(() => {
               />
             </span>
           </el-tooltip>
+          <el-tag v-if="row.state === 1 && row.applicationState && row.applicationState !== 'applied'" size="small" type="warning">{{ t('security.rulePending', 'Pending / unverified') }}</el-tag>
         </template>
         <template #remark="{ row }">
           {{ row.remark || "—" }}
