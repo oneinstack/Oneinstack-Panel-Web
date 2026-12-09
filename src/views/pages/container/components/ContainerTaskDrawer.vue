@@ -163,6 +163,17 @@ const statusLabel = computed(() => {
 })
 
 const statusText = computed(() => {
+  if (task.value?.operation === 'create' && task.value?.status === 'succeeded' && task.value.autoStartStatus) {
+    if (task.value.autoStartStatus === 'failed') {
+      return task.value.autoStartError || t('container.task.autoStartFailed', 'Container created, but automatic startup failed. Start or remove it manually.')
+    }
+    const key = task.value.autoStartStatus === 'succeeded'
+      ? 'container.task.autoStartSucceeded'
+      : task.value.autoStartStatus === 'starting'
+        ? 'container.task.autoStarting'
+        : 'container.task.autoStartPending'
+    return t(key, 'Container startup status')
+  }
   if (terminal.value && (task.value?.errorMessage || task.value?.message)) {
     return task.value.errorMessage || task.value.message
   }
@@ -170,6 +181,7 @@ const statusText = computed(() => {
 })
 
 const progressStatus = computed(() => {
+  if (task.value?.autoStartStatus === 'failed') return 'exception' as const
   if (task.value?.status === 'succeeded') return 'success' as const
   if (failed.value) return 'exception' as const
   return undefined
@@ -533,7 +545,7 @@ onBeforeUnmount(() => {
           <div>
             <span class="overview-label">{{ $t('container.task.currentProgress') }} · {{ phaseLabel(task.phase || task.status) }}</span>
             <h3>{{ statusText }}</h3>
-            <p>{{ task.message || $t('container.task.createdWaitingDockerOutput') }}</p>
+            <p>{{ task.autoStartStatus ? statusText : task.message || $t('container.task.createdWaitingDockerOutput') }}</p>
           </div>
           <div class="progress-card">
             <small>{{ $t('container.task.completion') }}</small>
@@ -604,7 +616,7 @@ onBeforeUnmount(() => {
           <div class="summary-card">
             <small>{{ $t('container.task.currentResult') }}</small>
             <strong>{{ statusText }}</strong>
-            <p>{{ task.errorMessage || task.message || $t('container.task.noAdditionalNotes') }}</p>
+            <p>{{ task.autoStartStatus ? statusText : task.errorMessage || task.message || $t('container.task.noAdditionalNotes') }}</p>
           </div>
           <div v-for="item in summaryItems" :key="item.label" class="summary-item">
             <span>{{ item.label }}</span>
