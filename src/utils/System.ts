@@ -57,6 +57,8 @@ export default class System {
       {
         message: content,
         type: "error",
+        duration: 8000,
+        showClose: true,
       },
       options,
     );
@@ -70,8 +72,8 @@ export default class System {
       grouping: true,
       ...optionObj,
       onClose: () => {
+        if (groupKey && this.activeMessages.get(groupKey) === instance) this.activeMessages.delete(groupKey);
         optionObj.onClose?.();
-        if (groupKey) this.activeMessages.delete(groupKey);
       },
     });
     if (groupKey) this.activeMessages.set(groupKey, instance as any);

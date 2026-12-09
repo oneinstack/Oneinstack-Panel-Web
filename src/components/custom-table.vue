@@ -194,6 +194,7 @@ defineExpose({
         layout="total, sizes, prev, pager, next"
         :total="paginationTotal"
         :page-sizes="pageSizes"
+        :pager-count="compactViewport ? 5 : 7"
       />
     </div>
   </div>
@@ -361,6 +362,11 @@ defineExpose({
     height: 44px;
   }
 
+  :deep(.smart-table .el-button) {
+    min-height: 44px !important;
+    min-width: 44px !important;
+  }
+
   :deep(.smart-table .cell) {
     padding: 0 10px;
   }
@@ -403,8 +409,8 @@ defineExpose({
   :deep(.pagination .el-pagination.is-background .btn-next),
   :deep(.pagination .el-pagination.is-background .btn-prev),
   :deep(.pagination .el-pagination.is-background .el-pager li) {
-    min-width: 34px;
-    height: 34px;
+    min-width: 44px;
+    height: 44px;
     border-radius: 10px;
   }
 }

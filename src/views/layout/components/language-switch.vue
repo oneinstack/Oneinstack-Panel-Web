@@ -23,48 +23,27 @@ const setLanguage = async (lang: SupportedLocale) => {
   window.location.reload()
 }
 
-const handleCommand = async (command: string | number | object) => {
-  await setLanguage(command as SupportedLocale)
+const handleChange = async (event: Event) => {
+  await setLanguage((event.target as HTMLSelectElement).value as SupportedLocale)
 }
 </script>
 
 <template>
-  <el-dropdown
-    trigger="click"
-    placement="bottom-end"
-    popper-class="language-switch-popper"
-    @command="handleCommand"
-  >
-    <button
-      class="language-switch"
-      type="button"
-      :aria-label="$t('common.switchLanguage')"
-    >
-      <span class="language-switch__mark">{{ activeLanguage.mark }}</span>
-      <span class="language-switch__text">{{ activeLanguage.label }}</span>
-      <el-icon class="language-switch__chevron"><ArrowDown /></el-icon>
-    </button>
-
-    <template #dropdown>
-      <el-dropdown-menu class="language-switch__menu">
-        <el-dropdown-item
-          v-for="item in languageOptions"
-          :key="item.value"
-          :command="item.value"
-          class="language-switch__menu-item"
-          :class="{ 'is-active-language': item.value === currentLanguage }"
-        >
-          <span class="language-switch__menu-label">{{ item.label }}</span>
-        </el-dropdown-item>
-      </el-dropdown-menu>
-    </template>
-  </el-dropdown>
+  <label class="language-switch">
+    <span class="language-switch__mark" aria-hidden="true">{{ activeLanguage.mark }}</span>
+    <span class="language-switch__text" aria-hidden="true">{{ activeLanguage.label }}</span>
+    <el-icon class="language-switch__chevron" aria-hidden="true"><ArrowDown /></el-icon>
+    <select class="language-switch__native" :value="currentLanguage" :aria-label="$t('common.switchLanguage')" @change="handleChange">
+      <option v-for="item in languageOptions" :key="item.value" :value="item.value">{{ item.label }}</option>
+    </select>
+  </label>
 </template>
 
 <style scoped lang="less">
 .language-switch {
+  position: relative;
   min-width: 112px;
-  height: 38px;
+  height: 44px;
   padding: 0 10px 0 7px;
   display: inline-flex;
   align-items: center;
@@ -84,6 +63,19 @@ const handleCommand = async (command: string | number | object) => {
     color: rgb(var(--primary-color));
     background: rgba(var(--primary-color), 0.07);
   }
+}
+
+.language-switch:focus-within {
+  outline: 2px solid rgb(var(--primary-color));
+  outline-offset: 3px;
+}
+.language-switch__native {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
 }
 
 .language-switch__mark {
@@ -112,78 +104,14 @@ const handleCommand = async (command: string | number | object) => {
 
 @media (max-width: 760px) {
   .language-switch {
-    min-width: 42px;
-    width: 42px;
+    min-width: 44px;
+    width: 44px;
     padding: 0;
   }
 
   .language-switch__text,
   .language-switch__chevron {
     display: none;
-  }
-}
-</style>
-
-<style lang="less">
-.language-switch-popper {
-  padding: 8px !important;
-  border: 1px solid var(--border-subtle) !important;
-  border-radius: 18px !important;
-  background:
-    linear-gradient(180deg, rgba(255, 255, 255, 0.02), rgba(255, 255, 255, 0)),
-    var(--surface-raised) !important;
-  box-shadow:
-    0 20px 40px rgba(4, 10, 20, 0.28),
-    inset 0 1px 0 rgba(255, 255, 255, 0.04) !important;
-}
-
-.language-switch-popper .el-popper__arrow::before {
-  border-color: var(--border-subtle) !important;
-  background: var(--surface-raised) !important;
-}
-
-.language-switch__menu {
-  min-width: 156px;
-  border: 0 !important;
-  background: transparent !important;
-}
-
-.language-switch__menu .el-dropdown-menu__item {
-  margin: 0;
-  min-height: 44px;
-  padding: 0 16px;
-  border-radius: 12px;
-  color: var(--text-secondary);
-  font-size: 14px;
-  font-weight: 600;
-  line-height: 1.4;
-  transition: all 0.18s ease;
-}
-
-.language-switch__menu .el-dropdown-menu__item:focus-visible {
-  outline: none;
-}
-
-.language-switch__menu .el-dropdown-menu__item:not(.is-disabled):hover,
-.language-switch__menu .el-dropdown-menu__item:not(.is-disabled):focus {
-  color: var(--text-primary);
-  background: rgba(var(--primary-color), 0.12);
-}
-
-.language-switch__menu .el-dropdown-menu__item.is-active-language {
-  color: rgb(var(--primary-color));
-  background: linear-gradient(90deg, rgba(var(--primary-color), 0.16), rgba(var(--primary-color), 0.05));
-  box-shadow: inset 3px 0 0 rgb(var(--primary-color));
-}
-
-.language-switch__menu-label {
-  display: block;
-  width: 100%;
-}
-
-@media (max-width: 760px) {
-  .language-switch__menu {
-    min-width: 120px;
   }
 }
 </style>

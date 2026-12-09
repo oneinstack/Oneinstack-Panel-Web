@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
-import { ElMessage, FormInstance } from 'element-plus'
+import { ElMessage, ElMessageBox, FormInstance } from 'element-plus'
 import { useRoute } from 'vue-router'
 import { ChildEmits, ChildProps } from '../index.vue'
 import CustomDrawer from '@/components/custom-drawer.vue'
@@ -112,6 +112,14 @@ const localizedSoftwareDescription = (item: any) => {
 }
 
 const formRef = ref<FormInstance | null>(null)
+const installError = ref('')
+const focusInstallField = (prop?: string) => nextTick(() => {
+  const root = (formRef.value as any)?.$el as HTMLElement | undefined
+  const fields = Array.from(root?.querySelectorAll<HTMLElement>('.el-form-item') || [])
+  const field = fields.find(node => prop ? node.dataset.field === prop : node.classList.contains('is-error'))
+  field?.scrollIntoView({ block: 'center', behavior: 'smooth' })
+  field?.querySelector<HTMLElement>('input:not([type=hidden]),textarea,select,[role=combobox]')?.focus({ preventScroll: true })
+})
 const submitting = ref(false)
 const serviceLoading = ref(false)
 const serviceStatuses = ref<Record<string, ComponentServiceStatus>>({})
@@ -153,13 +161,18 @@ const drawer = reactive({
   size: 'min(760px, 94vw)',
   title: t('software.install', 'Install'),
   onClose: () => {
+    installError.value = ''
     formRef.value?.clearValidate()
     clearSecretFields()
     drawer.show = false
   },
   onConfirm: () => {
-    formRef.value?.validate(async (valid: boolean) => {
-      if (!valid) return
+    formRef.value?.validate(async (valid: boolean, fields) => {
+      if (!valid) {
+        void focusInstallField(Object.keys(fields || {})[0])
+        ElMessage.warning({ message: t('software.correctFormErrors', 'Complete the highlighted form fields before continuing.'), grouping: true })
+        return
+      }
       await handleInstall()
     })
   }
@@ -272,6 +285,15 @@ const taskStatusLabel = (task?: SoftwareTask) => {
 }
 
 const serviceStatus = (item: any) => serviceStatuses.value[item.key]
+const showSoftwareDetails = (item: any) => {
+  const version = serviceStatus(item)?.runtimeVersion || item.runtime_version
+  const message = [localizedSoftwareDescription(item), version ? t('software.runtimeVersion', 'Runtime version {version}', { version }) : ''].filter(Boolean).join('\n\n')
+  void ElMessageBox.alert(message || item.name, item.name, { confirmButtonText: t('common.close', 'Close'), closeOnPressEscape: true, closeOnClickModal: true }).catch(() => undefined)
+}
+const openCardDetails = (event: MouseEvent, item: any) => {
+  if (!(event.target instanceof Element) || event.target.closest('button,a,input,textarea,select,[role=button],[role=switch]')) return
+  showSoftwareDetails(item)
+}
 const isExternalService = (item: any) => serviceStatus(item)?.packageSource === 'external'
 const isInstalled = (item: any) =>
   item.installed === true || serviceStatus(item)?.installed === true
@@ -781,6 +803,7 @@ const openInstallForm = (
   operation: 'install' | 'upgrade' = 'install',
   credentials: Record<string, string> = {}
 ) => {
+  installError.value = ''
   if (!item || !ensureInstallVersions(item)) return
   showPackageUpdateHint.value = operation === 'upgrade' && componentPackageUpdate(item)
   adviceEnabled.value = operation === 'install' && ['redis', 'db', 'php'].includes(item.key) && !isInstalled(item)
@@ -815,6 +838,7 @@ const openInstallForm = (
         placeholder: installFieldPlaceholder(field),
         rules: buildInstallFieldRules(field),
         change: () => {
+          installError.value = ''
           const current = installForm.items.find((item) => item.prop === field.key)
           if (current) current.error = ''
         }
@@ -898,6 +922,7 @@ const handleInstall = async () => {
     }
   }
   submitting.value = true
+  installError.value = ''
   const payload = buildInstallPayload(request)
   if (adviceEnabled.value) Object.assign(payload.parameters, adviceValues.value)
   try {
@@ -914,7 +939,7 @@ const handleInstall = async () => {
     clearSecretFields()
   } catch (error) {
     showInstallParameterError(error)
-    if (!isOperationCancelled(error)) throw error
+    if (!isOperationCancelled(error)) installError.value = (error as any)?.message || t('common.failed', 'Operation failed')
   } finally {
     submitting.value = false
   }
@@ -928,7 +953,7 @@ const showInstallParameterError = (error: unknown) => {
   const target = installForm.items.find((item) => normalizeInstallFieldToken(item.prop) === normalizeInstallFieldToken(field))
   if (!target) return
   target.error = error.message
-  formRef.value?.scrollToField?.(target.prop)
+  void focusInstallField(target.prop)
 }
 
 const clearSecretFields = () => {
@@ -1255,7 +1280,7 @@ watch(
     <div class="list">
       <template v-if="list.length">
         <div v-for="item in list" :key="item.key" class="item">
-          <div class="item-inner">
+          <div class="item-inner" @click="openCardDetails($event, item)">
             <div class="sundry">
               <div class="icon">
                 <img v-if="item.icon" :src="item.icon" alt="" />
@@ -1263,12 +1288,16 @@ watch(
               </div>
               <div class="content">
                 <div>
-                  <span class="menuTitle">{{ item.name }}</span>
+                  <button type="button" class="menuTitle software-details-trigger" :aria-label="t('software.appDetails', 'View {name} details', { name: item.name })" @click="showSoftwareDetails(item)">{{ item.name }}</button>
                   <span v-if="item.tags" class="remark">（{{ localizedSoftwareTags(item.tags) }}）</span>
                   <span
                     v-if="activeTask(item) && canReadSoftwareTask"
                     class="status installing"
-                    @click="showTask(activeTask(item)!.id)"
+                    role="button"
+                    tabindex="0"
+                    @click.stop="showTask(activeTask(item)!.id)"
+                    @keydown.enter="showTask(activeTask(item)!.id)"
+                    @keydown.space.prevent="showTask(activeTask(item)!.id)"
                   >
                     {{ taskStatusLabel(activeTask(item)) }} {{ activeTask(item)!.progress }}%
                   </span>
@@ -1497,6 +1526,9 @@ watch(
       <div v-else class="no-data">
         <img src="/static/images/empty.webp" alt="" />
         <span>{{ t('software.noApps', 'No apps') }}</span>
+        <small>{{ t('software.emptySearchHint', 'Try another keyword or clear the current filters.') }}</small>
+        <el-button v-if="props.hasFilters" @click="emit('clearFilters')">{{ t('software.clearFilters', 'Clear filters') }}</el-button>
+        <el-button v-else @click="emit('refresh')">{{ t('common.refresh', 'Refresh') }}</el-button>
       </div>
     </div>
 
@@ -1514,6 +1546,7 @@ watch(
       body-mode="compact"
     >
       <div class="software-install-panel">
+        <el-alert v-if="installError" :title="installError" type="error" :closable="false" show-icon role="alert" />
         <InstallResourceAdvice v-if="drawer.show && adviceEnabled" :key="String(installForm.value.key)"
           :software="String(installForm.value.key)" :version="String(installForm.value[adviceVersionField] || '')"
           :install-dir="String(installForm.value['install-dir'] || installForm.value.INSTALL_DIR || '')"
@@ -1996,7 +2029,13 @@ watch(
   }
 }
 
+.software-details-trigger { cursor: pointer; text-align: left; }
+.software-details-trigger:hover { text-decoration: underline; }
+.item-inner { cursor: pointer; }
+.no-data img { width: 96px; height: 96px; object-fit: contain; }
+.no-data small { max-width: 280px; text-align: center; }
 .no-data {
+  gap: 12px;
   display: flex;
   width: 100%;
   flex-flow: column nowrap;
@@ -2189,6 +2228,7 @@ watch(
 }
 
 @media (max-width: 560px) {
+  .item-inner button, .item-inner :deep(.el-button) { min-height: 44px !important; min-width: 44px; }
   .item {
     min-height: 0;
   }

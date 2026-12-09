@@ -16,6 +16,25 @@ body {
   margin: 0;
 }
 
+button:not(:disabled):not(.is-disabled):focus-visible,
+a[href]:focus-visible,
+[role='button']:focus-visible,
+[role='tab']:focus-visible,
+[role='menuitem']:focus-visible,
+select:focus-visible {
+  outline: 2px solid rgb(var(--primary-color)) !important;
+  outline-offset: 3px !important;
+}
+
+.el-message {
+  position: fixed !important;
+  left: 50% !important;
+  right: auto !important;
+  max-width: calc(100vw - 32px) !important;
+  transform: translateX(-50%);
+}
+.el-message__content { overflow-wrap: anywhere; }
+
 #app-box-bg-fill {
   position: fixed;
   inset: 0;

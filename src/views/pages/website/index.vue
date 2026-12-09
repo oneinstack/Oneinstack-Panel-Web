@@ -2102,7 +2102,8 @@ loadServiceStatuses()
   }
 
   .website-action-btn.is-link:not(.is-disabled) {
-    min-height: 24px !important;
+    min-height: 44px !important;
+    min-width: 44px;
     padding: 2px 4px !important;
     font-size: 11px !important;
   }

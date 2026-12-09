@@ -71,13 +71,14 @@ onMounted(() => {
 </script>
 
 <template>
-  <el-form ref="ruleFormRef" :model="data.value" :rules="conf.rules" label-width="auto" class="custom-form">
+  <el-form ref="ruleFormRef" :model="data.value" :rules="conf.rules" label-width="auto" class="custom-form" scroll-to-error :scroll-into-view-options="{ block: 'center', behavior: 'smooth' }">
     <template v-for="(item, index) in data.items">
       <el-form-item
         v-if="item.ifShow?.(data.value) ?? true"
         :key="index"
         :label="item.type === 'checkbox' ? '' : item.label"
         :prop="item.prop"
+        :data-field="item.prop"
         :error="item.error"
         :class="{ 'custom-form-checkbox-item': item.type === 'checkbox' }"
       >

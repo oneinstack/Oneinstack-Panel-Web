@@ -7,18 +7,20 @@ import { TabsPaneContext } from 'element-plus'
 import { Api } from '@/api/modules'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import i18n from '@/lang'
-import System from '@/utils/System'
 import { hasSoftwareButtonAccess } from './access'
 import { useConfigStore } from '@/stores/modules/config'
 import { useSoftwareTaskStore } from '@/stores/modules/softwareTask'
+import { useRoute, useRouter } from 'vue-router'
 
 export interface ChildProps {
   list: any[]
+  hasFilters?: boolean
 }
 
 export interface ChildEmits {
   (event: 'refresh'): void
   (event: 'discover'): void
+  (event: 'clearFilters'): void
 }
 
 interface SoftwareCategory {
@@ -33,6 +35,8 @@ const t = (key: string, fallback?: string, params?: Record<string, any>) => {
 }
 
 const pageLoading = ref(true)
+const route = useRoute()
+const router = useRouter()
 const discoveryLoading = ref(false)
 const canRefreshDiscovery = computed(() => useConfigStore().isAdministrator())
 const refreshDiscovery = async (repairWebsites = false, configureLogRotation = false) => {
@@ -69,6 +73,8 @@ const handleMaintenanceCommand = (command: string) => {
 }
 const canReadSoftware = computed(() => hasSoftwareButtonAccess('read'))
 let latestListRequest = 0
+let latestCategoryRequest = 0
+let disposed = false
 let initialCatalogPollTimer: number | undefined
 let initialCatalogPollAttempts = 0
 let catalogRefreshTimer: number | undefined
@@ -122,20 +128,22 @@ const conf = reactive({
       const tab = conf.tabs.list.find((item) => item.value === String(props.name))
       conf.list.params.page = 1
       conf.list.params.tags = tab?.value || undefined
-      await conf.list.getData()
+      await commitFilters()
     },
     getData: async (query?: { installed?: boolean; isUpdate?: boolean }) => {
+      const request = ++latestCategoryRequest
       if (!canReadSoftware.value) {
         conf.tabs.list = []
         conf.tabs.selected = ''
         return
       }
       const { data } = await Api.getSoftCategories(query)
+      if (disposed || request !== latestCategoryRequest) return
       const categories = Array.isArray(data) ? data : []
       conf.tabs.list = categories
       const current = categories.find((item) => item.value === conf.list.params.tags)
       const fallback = categories[0]
-      conf.tabs.selected = (current || fallback)?.value || ''
+      conf.tabs.selected = conf.list.params.tags ?? (current || fallback)?.value ?? ''
     }
   },
   catalog: {
@@ -161,13 +169,7 @@ const conf = reactive({
     conf.list.params.isUpdate = item.index === 2 ? true : undefined
     conf.list.params.installed = item.index === 0 ? undefined : true
     conf.list.params.page = 1
-    conf.list.params.name = undefined
-    conf.list.params.tags = undefined
-    conf.tabs.selected = ''
-    void Promise.all([
-      conf.tabs.getData(buildCategoryQuery()),
-      conf.list.getData()
-    ])
+    void commitFilters()
   },
   list: {
     loading: true,
@@ -193,7 +195,15 @@ const conf = reactive({
       const params = { ...conf.list.params }
       try {
         const { data: res } = await Api.getSoftList(params)
-        if (requestId !== latestListRequest) return
+        if (disposed || requestId !== latestListRequest) return
+        const lastPage = Math.max(1, Math.ceil(res.total / params.pageSize))
+        if (params.page > lastPage) {
+          await router.replace({
+            path: route.path,
+            query: { ...route.query, page: lastPage > 1 ? String(lastPage) : undefined }
+          })
+          return
+        }
         conf.list.total = res.total
         conf.list.data = (res.data ?? []).map((item: Record<string, any>) => {
           const port = item?.http_port ?? item?.httpPort
@@ -211,11 +221,12 @@ const conf = reactive({
     },
     pageChange: (value: number) => {
       conf.list.params.page = value
-      conf.list.getData()
+      void commitFilters()
     },
     onSearch: () => {
       conf.list.params.page = 1
-      conf.list.getData()
+      conf.list.params.name = conf.list.params.name?.trim() || undefined
+      void commitFilters()
     }
   },
   drawer: {
@@ -230,7 +241,55 @@ const conf = reactive({
   }
 })
 
+const hasFilters = computed(() => !!conf.activeIndex || !!conf.list.params.tags || !!conf.list.params.name)
+const selectedCategoryLabel = computed(() => conf.tabs.getLabel(
+  conf.tabs.list.find(item => item.value === conf.tabs.selected) ||
+  { name: t('software.tabs.all', 'All'), value: '', count: conf.list.total }
+))
+const applyRouteFilters = () => {
+  const value = (key: string) => typeof route.query[key] === 'string' ? String(route.query[key]) : ''
+  const index = value('status') === 'installed' ? 1 : value('status') === 'upgradeable' ? 2 : 0
+  conf.activeIndex = index
+  conf.list.params.installed = index === 0 ? undefined : true
+  conf.list.params.isUpdate = index === 2 ? true : undefined
+  conf.list.params.tags = value('category').slice(0, 128) || undefined
+  conf.tabs.selected = conf.list.params.tags || ''
+  const legacy: Record<string, string> = { mysql: 'MySQL', redis: 'Redis', php: 'PHP', phpmyadmin: 'phpMyAdmin', nginx: 'Nginx' }
+  conf.list.params.name = value('q').slice(0, 300) || (!('q' in route.query) ? legacy[value('component').toLowerCase()] : undefined)
+  const page = Number(value('page'))
+  conf.list.params.page = Number.isSafeInteger(page) && page > 0 && page <= 100000 ? page : 1
+}
+const commitFilters = async () => {
+  const query = {
+    ...route.query,
+    component: undefined,
+    status: ['', 'installed', 'upgradeable'][conf.activeIndex] || undefined,
+    category: conf.list.params.tags || undefined,
+    q: conf.list.params.name?.slice(0, 300) || undefined,
+    page: conf.list.params.page > 1 ? String(conf.list.params.page) : undefined
+  }
+  if (router.resolve({ path: route.path, query }).fullPath === route.fullPath) {
+    await conf.list.getData()
+  } else {
+    await router.push({ path: route.path, query })
+  }
+}
+const selectCategory = async (value: string) => {
+  conf.tabs.selected = value
+  conf.list.params.tags = value || undefined
+  conf.list.params.page = 1
+  await commitFilters()
+}
+const resetFilters = async () => {
+  conf.activeIndex = 0
+  conf.list.params.installed = conf.list.params.isUpdate = undefined
+  conf.list.params.name = conf.list.params.tags = undefined
+  conf.list.params.page = 1
+  await commitFilters()
+}
+
 const reloadSoftwarePageData = async () => {
+  if (disposed) return
   stopInitialCatalogPolling()
   initialCatalogPollAttempts = 0
   if (!canReadSoftware.value) {
@@ -245,6 +304,7 @@ const reloadSoftwarePageData = async () => {
   pageLoading.value = true
   try {
     await conf.catalog.getStatus()
+    if (disposed) return
     await Promise.all([
       conf.tabs.getData(buildCategoryQuery()),
       conf.list.getData()
@@ -257,6 +317,7 @@ const reloadSoftwarePageData = async () => {
 }
 
 const pollForInitialCatalogSync = () => {
+  if (disposed) return
   const status = conf.catalog.status
   if (!status?.enabled || status.mode !== 'local-fallback' || status.lastError || initialCatalogPollAttempts >= 75) return
   stopInitialCatalogPolling()
@@ -305,17 +366,12 @@ const handleCatalogVisibilityChange = () => {
   if (document.visibilityState === 'visible') void refreshAfterCatalogSync()
 }
 
-const requestedComponent = String(System.getRouterParams().component || '').toLowerCase()
-const componentSearchNames: Record<string, string> = {
-  mysql: 'MySQL',
-  redis: 'Redis',
-  php: 'PHP',
-  phpmyadmin: 'phpMyAdmin',
-  nginx: 'Nginx'
-}
-if (componentSearchNames[requestedComponent]) {
-  conf.list.params.name = componentSearchNames[requestedComponent]
-}
+applyRouteFilters()
+
+watch(() => JSON.stringify([route.query.status, route.query.category, route.query.q, route.query.page, route.query.component]), () => {
+  applyRouteFilters()
+  void Promise.all([conf.tabs.getData(buildCategoryQuery()), conf.list.getData()])
+})
 
 void reloadSoftwarePageData()
 
@@ -332,6 +388,9 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
+  disposed = true
+  latestListRequest++
+  latestCategoryRequest++
   stopInitialCatalogPolling()
   if (catalogRefreshTimer !== undefined) window.clearInterval(catalogRefreshTimer)
   document.removeEventListener('visibilitychange', handleCatalogVisibilityChange)
@@ -395,6 +454,9 @@ const catalogDetail = computed(() => {
               :name="item.value"
             />
           </el-tabs>
+          <el-select class="category-picker" popper-class="software-category-options" :model-value="conf.tabs.selected" :placeholder="selectedCategoryLabel" :aria-label="t('software.categorySelector', 'Software category')" @change="selectCategory">
+            <el-option v-for="item in conf.tabs.list" :key="item.value || item.name" :value="item.value" :label="conf.tabs.getLabel(item)" />
+          </el-select>
           <div class="search-wrap">
             <search-input v-model="conf.list.params.name" :placeholder="$t('common.searchKeywordPlaceholder')" @search="conf.list.onSearch" />
             <el-dropdown v-if="canRefreshDiscovery" trigger="click" :disabled="discoveryLoading" @command="handleMaintenanceCommand">
@@ -412,6 +474,8 @@ const catalogDetail = computed(() => {
         <component
           :is="conf.dataTypelist[conf.activeIndex].component"
           :list="conf.list.data"
+          :has-filters="hasFilters"
+          @clear-filters="resetFilters"
           @refresh="conf.list.getData"
           @discover="handleMaintenanceCommand('discover')"
         />
@@ -447,6 +511,9 @@ const catalogDetail = computed(() => {
 }
 
 .category {
+  position: sticky;
+  top: 0;
+  z-index: 4;
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(220px, 300px);
   min-height: 62px;
@@ -460,6 +527,7 @@ const catalogDetail = computed(() => {
   margin-bottom: 24px;
   background: var(--surface-subtle);
 }
+.category-picker { display: none; }
 
 .category :deep(.el-tabs) {
   min-width: 0;
@@ -629,6 +697,10 @@ const catalogDetail = computed(() => {
 }
 
 @media (max-width: 780px) {
+  .category .category-tabs { display: none; }
+  .category .category-picker { display: block; width: 100%; }
+  .category-picker :deep(.el-select__wrapper) { min-height: 44px; }
+  :global(.software-category-options .el-select-dropdown__item) { min-height: 44px; line-height: 44px; }
   .software-box {
     padding: 14px;
   }

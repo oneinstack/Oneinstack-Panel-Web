@@ -1,5 +1,4 @@
 import type { AxiosError } from "axios";
-import { ElNotification } from "element-plus";
 import { HttpCode } from "@/enum/HttpCode";
 import i18n from "@/lang";
 import { useConfigStore } from "@/stores/modules/config";
@@ -154,8 +153,6 @@ export const createHttpError = (
   );
 };
 
-let closePreviewErrorNotification: (() => void) | undefined;
-
 /**
  * 统一处理错误提示、初始密码跳转和登录失效退出。
  * @param error 标准请求异常
@@ -197,27 +194,22 @@ export const handleHttpError = (
   if (loginExpired && !config.ignoreUnauthorizedLogout) {
     System.er(displayMessage, {
       type: "error",
-      groupKey: `${error.status || ""}|${error.code || ""}|${error.requestId || ""}|${error.message}`,
+      groupKey: `${error.status || ""}|${error.code || ""}|${error.message}`,
     });
     sconfig.logout(true);
     return error;
   }
 
   if (config.url?.split("?")[0] === "/operations/preview") {
-    closePreviewErrorNotification?.();
-    const notification = ElNotification.error({
-      title: i18n.locale === "en-US" ? "Preview failed" : "操作预览失败",
-      message: displayMessage,
-      duration: 0,
-      showClose: true,
+    System.er(displayMessage, {
+      groupKey: `preview|${error.status || ""}|${error.code || ""}|${error.message}`,
     });
-    closePreviewErrorNotification = () => notification.close();
     return error;
   }
 
   System.er(displayMessage, {
     type: "error",
-    groupKey: `${error.status || ""}|${error.code || ""}|${error.requestId || ""}|${error.message}`,
+    groupKey: `${error.status || ""}|${error.code || ""}|${error.message}`,
   });
   return error;
 };

@@ -21,6 +21,10 @@ const searchValue = defineModel('modelValue', {
 const handleSearch = () => {
   emit('search', searchValue.value)
 }
+const clearSearch = () => {
+  searchValue.value = ''
+  emit('search', '')
+}
 </script>
 
 <template>
@@ -30,12 +34,11 @@ const handleSearch = () => {
     name="oneinstack-search"
     autocomplete="off"
     :placeholder="placeholder"
-    clearable
     @keydown.enter="handleSearch"
-    @clear="handleSearch"
   >
     <template #suffix>
-      <v-s-icon name="search" size="16" class="cursor-pointer" @click="handleSearch" />
+      <button v-if="searchValue" type="button" class="search-action" :aria-label="$t('common.reset')" @click="clearSearch">×</button>
+      <button type="button" class="search-action" :aria-label="$t('common.search')" @click="handleSearch"><v-s-icon name="search" size="16" /></button>
     </template>
   </el-input>
 </template>
@@ -70,8 +73,22 @@ const handleSearch = () => {
     gap: 8px;
   }
 }
+.search-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 32px;
+  min-height: 32px;
+  color: var(--text-secondary);
+  cursor: pointer;
+  font-size: 20px;
+}
+@media (pointer: coarse) {
+  .search-action { min-width: 44px; min-height: 44px; }
+}
 
 @media (max-width: 600px) {
+  .search-action { min-width: 44px; min-height: 44px; }
   .el-input {
     --el-input-width: 100%;
   }

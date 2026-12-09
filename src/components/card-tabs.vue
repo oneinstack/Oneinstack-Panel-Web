@@ -24,16 +24,18 @@ const t = (key: string, fallback?: string) => {
 </script>
 
 <template>
-  <div class="head-tabs">
-    <div
+  <div class="head-tabs" role="group">
+    <button
       v-for="item in list"
       :key="item.index"
       class="item"
+      type="button"
+      :aria-pressed="activeIndex === item.index"
       :class="{ active: activeIndex === item.index }"
       @click="clickActive(item)"
     >
       <el-badge :is-dot="item.dot" >{{ item.nameKey ? t(item.nameKey, item.name) : item.name }}</el-badge>
-    </div>
+    </button>
   </div>
 </template>
 
@@ -53,7 +55,7 @@ const t = (key: string, fallback?: string) => {
 
   .item {
     min-width: 94px;
-    height: 38px;
+    min-height: 44px;
     padding: 0 14px;
     border-radius: 9px;
     text-align: center;
@@ -93,8 +95,8 @@ const t = (key: string, fallback?: string) => {
     }
 
     .item {
-      min-width: max-content;
-      height: 36px;
+      min-width: 44px;
+      min-height: 44px;
       padding: 0 13px;
       border-radius: 8px;
       font-size: 12px;

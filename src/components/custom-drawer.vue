@@ -348,6 +348,8 @@ const handleVisibleChange = (value: boolean) => {
 
     .back {
       margin-right: 0;
+      min-width: 44px;
+      min-height: 44px;
       padding: 9px 11px 9px 8px;
       border-radius: 10px;
 
@@ -384,7 +386,7 @@ const handleVisibleChange = (value: boolean) => {
 
     :deep(.el-button) {
       min-width: 0;
-      height: 42px;
+      height: 44px;
       flex: 1;
       border-radius: 10px;
       font-size: 14px;

@@ -766,6 +766,7 @@ onBeforeUnmount(clearRevealedCredentials)
             :icon="Key"
             :loading="revealingCredentials"
             :disabled="loading || applying"
+            :title="$t('software.config.viewCredentialsHint')"
             @click="revealCredentials"
           >
             {{ $t('software.config.getPassword') }}

@@ -1,4 +1,10 @@
 export default {
+  categorySelector: "软件分类",
+  correctFormErrors: "请先完善表单中标出的项目",
+  appDetails: "查看 {name} 详情",
+  emptySearchHint: "试试其他关键词，或清空当前筛选条件。",
+  clearFilters: "清空筛选",
+
   maintenance: '维护',
   configureLogRotation: '配置日志轮转',
   configureLogRotationConfirm: '为网站访问和错误日志配置每日轮转，通过当前已验证的服务重新打开日志文件。保留管理员现有规则；需要系统已安装 logrotate，本次不会立即轮转日志。',
@@ -386,7 +392,8 @@ export default {
     previewFirstHint: '修改参数后，请先预览变更',
     previewChanges: '预览变更',
     publishConfig: '发布配置',
-    getPassword: '获取密码',
+    getPassword: "查看托管凭据",
+    viewCredentialsHint: "只读显示现有托管凭据，不会自动填入或修改配置。",
     verifyPasswordTitle: '验证面板密码',
     verifyPasswordMessage: '请输入当前面板登录密码，验证通过后查看该组件托管的账号和密码。',
     upgradeVerifyPasswordMessage: '升级表单包含托管密码，请先验证当前面板登录密码。',

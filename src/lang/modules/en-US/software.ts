@@ -1,4 +1,10 @@
 export default {
+  categorySelector: "Software category",
+  correctFormErrors: "Complete the highlighted form fields before continuing.",
+  appDetails: "View {name} details",
+  emptySearchHint: "Try another keyword or clear the current filters.",
+  clearFilters: "Clear filters",
+
   maintenance: 'Maintenance',
   configureLogRotation: 'Configure log rotation',
   configureLogRotationConfirm: 'Configure daily rotation for website access/error logs and reopen them through the current verified service. Existing administrator rules are preserved. This action requires the OS logrotate package and does not rotate logs immediately.',
@@ -386,7 +392,8 @@ export default {
     previewFirstHint: 'Preview changes after modifying parameters',
     previewChanges: 'Preview changes',
     publishConfig: 'Publish configuration',
-    getPassword: 'Get password',
+    getPassword: "View managed credentials",
+    viewCredentialsHint: "View existing managed credentials without filling or changing configuration.",
     verifyPasswordTitle: 'Verify Panel password',
     verifyPasswordMessage: 'Enter your current Panel password to view this component\'s managed account and password.',
     upgradeVerifyPasswordMessage: 'This upgrade form contains a managed password. Verify your current Panel password first.',
