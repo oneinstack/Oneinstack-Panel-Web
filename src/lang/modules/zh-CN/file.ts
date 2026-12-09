@@ -1,4 +1,7 @@
 export default {
+  uploadOverwriteTitle: '覆盖同名文件',
+  uploadOverwriteMessage: '目标目录已有同名文件，是否在上传完整且校验成功后替换？取消会保留原文件。',
+
   permanentDelete: "彻底删除",
   permanentlyDeleted: "已彻底删除",
   permanentDeleteWarning: "将彻底删除此项，不进入回收站，无法恢复。是否继续？",

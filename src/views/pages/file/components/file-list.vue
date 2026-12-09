@@ -1364,16 +1364,31 @@ const conf = reactive({
       const path = conf.fileDialog.row.path;
       const key = `oneinstack-upload:${path}:${file.name}:${file.size}:${file.lastModified}`;
       let uploadId = sessionStorage.getItem(key) || '';
+      let overwrite = false;
+      if (!uploadId && conf.fileList.some((entry: any) => entry.name === file.name)) {
+        await ElMessageBox.confirm(
+          t('file.uploadOverwriteMessage', 'A file with this name already exists. Replace it after the upload completes?'),
+          t('file.uploadOverwriteTitle', 'Replace existing file'),
+          { type: 'warning', confirmButtonText: t('common.confirm', 'Confirm'), cancelButtonText: t('common.cancel', 'Cancel') }
+        );
+        overwrite = true;
+      }
       let offset = 0;
+      let queryOnly = Boolean(uploadId);
+      let retries = 0;
       let complete = false;
       do {
         const form = new FormData();
         form.set('path', path); form.set('name', file.name); form.set('size', String(file.size));
-        form.set('offset', String(offset)); form.set('uploadId', uploadId);
-        if (uploadId && offset < file.size) form.set('file', file.slice(offset, offset + (8 << 20)), file.name);
+        form.set('offset', String(offset)); form.set('uploadId', uploadId); form.set('overwrite', String(overwrite));
+        if (uploadId && !queryOnly && offset < file.size) form.set('file', file.slice(offset, offset + (8 << 20)), file.name);
         let response;
         try { response = await Api.uploadFileChunk(form); }
         catch (error) {
+          const envelope = error instanceof HttpRequestError ? error.data as any : undefined;
+          if (error instanceof HttpRequestError && error.status === 409 && (envelope?.field === 'offset' || envelope?.error?.field === 'offset') && retries++ < 3) {
+            queryOnly = true; continue;
+          }
           if (error instanceof HttpRequestError && error.status === 404 && uploadId) {
             sessionStorage.removeItem(key); uploadId = ''; offset = 0; continue;
           }
@@ -1382,7 +1397,7 @@ const conf = reactive({
         const { data } = response;
         uploadId = data.uploadId; sessionStorage.setItem(key, uploadId);
         if (data.offset < offset || data.offset > file.size) throw new Error('上传进度无效，请重新选择文件');
-        offset = data.offset; complete = data.complete;
+        offset = data.offset; complete = data.complete; queryOnly = false;
         options.onProgress({ percent: file.size ? offset / file.size * 100 : 100 } as any);
       } while (!complete);
       sessionStorage.removeItem(key);

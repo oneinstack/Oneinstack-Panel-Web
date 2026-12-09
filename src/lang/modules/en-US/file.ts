@@ -1,4 +1,7 @@
 export default {
+  uploadOverwriteTitle: 'Replace existing file',
+  uploadOverwriteMessage: 'A file with this name already exists. Replace it after the complete upload is verified? Cancel keeps the original.',
+
   permanentDelete: "Permanently delete",
   permanentlyDeleted: "Permanently deleted",
   permanentDeleteWarning: "Permanently delete this item without moving it to trash? This cannot be undone.",
