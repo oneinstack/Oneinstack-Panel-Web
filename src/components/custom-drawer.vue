@@ -120,7 +120,7 @@ const handleVisibleChange = (value: boolean) => {
     <template #header>
       <div class="drawerHeader">
         <slot name="header" :close="close">
-          <button type="button" class="back" :disabled="closeDisabled" @click="close">
+          <button type="button" class="back" :aria-label="t('common.back', 'Back')" :disabled="closeDisabled" @click="close">
             <el-icon><Back /></el-icon>
             <span>{{ $t('common.back') }}</span>
           </button>

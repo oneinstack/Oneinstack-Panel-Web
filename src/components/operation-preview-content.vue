@@ -832,7 +832,7 @@ const rollbackStrategy = computed(() => {
 }
 
 :global(.operation-preview-message-box) {
-  display: flex;
+  display: inline-flex;
   flex-direction: column;
   max-height: calc(100dvh - 32px);
   width: 720px;

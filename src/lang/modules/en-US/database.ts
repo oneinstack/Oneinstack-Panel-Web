@@ -1,4 +1,19 @@
 export default {
+  redisKey: {
+    "add": "Add key",
+    "view": "View / edit",
+    "title": "Redis key",
+    "database": "Logical database",
+    "value": "Value",
+    "ttl": "TTL in seconds (0 = permanent)",
+    "format": "string: plain text; hash: JSON string object; list/set: JSON string array; zset: member-to-score JSON object. Limit: 1 MB / 1000 entries.",
+    "pagedReadOnly": "This is a partial view. Editing is disabled to prevent replacing the full collection with one page.",
+    "next": "Next values",
+    "delete": "Delete key",
+    "invalidJSON": "Enter a valid JSON value for this type",
+    "completed": "Redis key operation completed",
+    "queued": "Task submitted. Check database tasks for the result."
+},
   allocatedCapacity: 'Allocated space of dedicated InnoDB tablespaces; shared tablespaces are excluded.',
   capacityEstimate: "Capacity (allocated / estimate)",
   networkNotice: "Local binding prevents inbound remote access, not outbound database connections. Review grants and firewall rules before changing the component listener.",

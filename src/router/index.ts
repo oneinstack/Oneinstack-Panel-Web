@@ -40,6 +40,10 @@ export const initRouter = () => {
         redirect: '/not-found'
       },
       {
+        path: '/operation',
+        redirect: '/task'
+      },
+      {
         path: '/:matchOthers(.*)*',
         redirect: '/not-found'
       }

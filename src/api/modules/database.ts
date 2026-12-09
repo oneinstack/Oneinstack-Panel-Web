@@ -1,6 +1,8 @@
 import http from "@/api";
 
 export const databaseApi = {
+  getRedisKey: (request: any) => http.post("/storage/rkey/get", request),
+  getDatabaseTask: (id: string) => http.get(`/storage/tasks/${id}`),
   rebuildLocalDatabaseConnection: (type: 'mysql' | 'redis') =>
     http.post('/storage/local/rebuild', { type, readLocalClientConfig: true }),
   getPhpMyAdminEntry: () => http.get("/storage/phpmyadmin/entry", undefined, { silentError: true }),

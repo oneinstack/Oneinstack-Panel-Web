@@ -13,6 +13,7 @@ import { useSoftwareTaskStore } from '@/stores/modules/softwareTask';
 import InstallTaskDrawer from '../software/components/InstallTaskDrawer.vue'
 import PhpMyAdminDrawer from './components/PhpMyAdminDrawer.vue'
 import { hasDatabaseButtonAccess } from './access'
+import { openPhpMyAdmin as openVerifiedPhpMyAdmin } from '@/utils/phpMyAdmin'
 
 const sapp = useAppStore()
 const softwareTaskStore = useSoftwareTaskStore()
@@ -207,24 +208,7 @@ const openPhpMyAdmin = async (database?: string) => {
     void installPhpMyAdmin()
     return
   }
-  const opened = window.open('about:blank', '_blank')
-  if (opened) opened.opener = null
-  try {
-    const { data: entry } = await Api.getPhpMyAdminEntry()
-    const target = new URL(window.location.href)
-    target.protocol = `${entry.scheme}:`
-  target.port = String(entry.port)
-  target.pathname = entry.path
-  target.search = ''
-  target.hash = ''
-  if (database) target.searchParams.set('db', database)
-    if (opened) opened.location.replace(target.toString())
-    else ElMessage.warning(t('database.phpMyAdmin.popupBlocked', 'Allow pop-ups in your browser and try again.'))
-  } catch (error) {
-    opened?.close()
-    phpMyAdminPanel.visible = false
-    ElMessage.warning(t('database.phpMyAdmin.entryUnavailable', 'phpMyAdmin entry is unavailable. Repair it from Software store and check the default site and PHP-FPM.'))
-  }
+  if (!await openVerifiedPhpMyAdmin(database)) phpMyAdminPanel.visible = false
 }
 
 const connectionState = reactive({

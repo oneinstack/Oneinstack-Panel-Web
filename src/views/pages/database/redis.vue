@@ -2,6 +2,10 @@
 import { computed, reactive, onUnmounted } from 'vue'
 import { ConfProps } from './index.vue'
 import { Api } from '@/api/modules'
+import { ElMessage } from 'element-plus'
+import { submitOperation, isOperationCancelled } from '@/utils/operationPreview'
+import { hasOperationAccess } from '@/utils/access'
+import CustomDrawer from '@/components/custom-drawer.vue'
 import { WarningFilled } from '@element-plus/icons-vue'
 import System from '@/utils/System'
 import DatabaseEnvironmentEmpty from './components/DatabaseEnvironmentEmpty.vue'
@@ -19,6 +23,59 @@ let serverRequestSequence = 0
 onUnmounted(() => { disposed = true; serverRequestSequence++ })
 const canReadDatabase = computed(() => hasDatabaseButtonAccess('redis.read'))
 const canCreateRemoteDatabase = computed(() => hasDatabaseButtonAccess('remote.create'))
+
+const canWriteKeys = computed(() => hasOperationAccess('database', 'write') && hasDatabaseButtonAccess('redis.write'))
+const keyEditor = reactive({ show: false, loading: false, isNew: false, id: 0, db: 0, key: '', type: 'string', text: '', ttl: 0, revision: 'missing', truncated: false, cursor: 0, offset: 0 })
+let keyRequestSequence = 0
+const openKey = async (key?: string, nextPage = false) => {
+  const sequence = ++keyRequestSequence
+  keyEditor.loading = true
+  try {
+    if (!nextPage) {
+      Object.assign(keyEditor, { show: true, isNew: !key, id: conf.list.params.id, db: Number(conf.list.params.r_db || 0), key: key || '', type: 'string', text: '', ttl: 0, revision: 'missing', truncated: false, cursor: 0, offset: 0 })
+    }
+    if (!key) return
+    const { data } = await Api.getRedisKey({ id: keyEditor.id, db: keyEditor.db, key, cursor: nextPage ? keyEditor.cursor : 0, offset: nextPage ? keyEditor.offset : 0 })
+    if (disposed || sequence !== keyRequestSequence || !keyEditor.show) return
+    keyEditor.type = data.type
+    keyEditor.text = data.type === 'string' ? data.value : JSON.stringify(data.value, null, 2)
+    keyEditor.ttl = data.ttl > 0 ? data.ttl : 0
+    keyEditor.revision = data.revision
+    keyEditor.truncated = Boolean(data.truncated || nextPage)
+    keyEditor.cursor = Number(data.nextCursor || 0)
+    keyEditor.offset = data.truncated ? Number(data.nextOffset || 0) : 0
+  } finally { if (sequence === keyRequestSequence) keyEditor.loading = false }
+}
+const waitForKeyTask = async (id: string) => {
+  for (let attempt = 0; attempt < 40 && !disposed; attempt++) {
+    const { data } = await Api.getDatabaseTask(id)
+    if (data.status === 'succeeded') return true
+    if (['failed', 'canceled', 'interrupted'].includes(data.status)) throw new Error(data.errorMessage || data.message)
+    await new Promise(resolve => window.setTimeout(resolve, 500))
+  }
+  return false
+}
+const mutateKey = async (remove = false) => {
+  if (!canWriteKeys.value || keyEditor.loading || (keyEditor.truncated && !remove)) return
+  const sequence = keyRequestSequence
+  keyEditor.loading = true
+  try {
+    let value: unknown
+    if (!remove) {
+      try { value = keyEditor.type === 'string' ? keyEditor.text : JSON.parse(keyEditor.text) }
+      catch { ElMessage.error(t('database.redisKey.invalidJSON', 'Enter a valid JSON value for this type')); return }
+    }
+    const { data } = await submitOperation(remove ? 'redis.key.delete' : 'redis.key.set', { id: keyEditor.id, db: keyEditor.db, key: keyEditor.key, type: keyEditor.type, value, ttl: keyEditor.ttl, revision: keyEditor.revision }, { isCurrent: () => !disposed && keyEditor.show && sequence === keyRequestSequence })
+    keyEditor.show = false
+    const complete = await waitForKeyTask(data.taskId)
+    if (disposed) return
+    ElMessage.success(complete ? t('database.redisKey.completed', 'Redis key operation completed') : t('database.redisKey.queued', 'Task submitted. Check database tasks for the result.'))
+    await conf.list.getData()
+  } catch (error: any) {
+    if (!isOperationCancelled(error)) ElMessage.error(error?.message || t('common.failed', 'Operation failed'))
+  } finally { if (sequence === keyRequestSequence) keyEditor.loading = false }
+}
+const keyColumns = computed(() => [...conf.list.columns, { prop: 'action', label: t('common.action', 'Action'), width: 150 }])
 
 const conf = reactive({
   ...parentConf,
@@ -114,6 +171,7 @@ void Promise.allSettled([parentConf.environment.getData(), conf.server.getOption
   <div class="container">
     <div class="tool-bar">
       <el-space class="btn-group">
+        <el-button v-if="canWriteKeys" :disabled="!conf.list.params.id" type="primary" @click="openKey()">{{ t('database.redisKey.add', 'Add key') }}</el-button>
         <el-button v-if="canCreateRemoteDatabase" type="primary" @click="System.router.push('/database/remote?type=redis')">{{ t('database.remote.remoteDatabase', '远程数据库') }}</el-button>
       </el-space>
       <div class="demo-form-inline flex" style="gap: 16px">
@@ -149,10 +207,12 @@ void Promise.allSettled([parentConf.environment.getData(), conf.server.getOption
         :data="conf.list.data"
         :auto-pagination="false"
         :total="conf.list.total"
-        :columns="conf.list.columns"
+        :columns="keyColumns"
         @update:page="conf.list.getData"
         @update:page-size="() => { conf.list.params.page = 1; conf.list.getData() }"
       >
+        <template #key="{ row }"><el-button link type="primary" @click="openKey(row.key)">{{ row.key }}</el-button></template>
+        <template #action="{ row }"><el-button link type="primary" @click="openKey(row.key)">{{ t('database.redisKey.view', 'View / edit') }}</el-button></template>
         <template #empty>
           <database-environment-empty
             v-if="showEnvironmentEmpty"
@@ -168,6 +228,23 @@ void Promise.allSettled([parentConf.environment.getData(), conf.server.getOption
         </template>
       </custom-table>
     </div>
+    <CustomDrawer v-model:visible="keyEditor.show" :title="t('database.redisKey.title', 'Redis key')" size="680px" :loading="keyEditor.loading"
+      :show-confirm="canWriteKeys" :confirm-disabled="keyEditor.truncated || keyEditor.type === 'none'" :confirm-text="t('common.operationPreview.title', 'Operation preview')" :on-confirm="() => mutateKey()"
+      :on-close="() => { keyEditor.show = false; keyRequestSequence++ }">
+      <el-form label-position="top">
+        <el-form-item :label="t('database.redisKey.database', 'Logical database')"><span>DB{{ keyEditor.db }}</span></el-form-item>
+        <el-form-item label="Key"><el-input v-model="keyEditor.key" :disabled="!keyEditor.isNew" maxlength="1024" /></el-form-item>
+        <el-form-item :label="t('common.type', 'Type')"><el-select v-model="keyEditor.type" :disabled="!canWriteKeys || keyEditor.truncated"><el-option v-for="kind in ['string', 'hash', 'list', 'set', 'zset']" :key="kind" :value="kind" :label="kind" /></el-select></el-form-item>
+        <el-alert :closable="false" type="info" :title="t('database.redisKey.format', 'string: plain text; hash: JSON object; list/set: JSON string array; zset: member-to-score JSON object. Limit: 1 MB / 1000 collection entries.')" />
+        <el-form-item :label="t('database.redisKey.value', 'Value')"><el-input v-model="keyEditor.text" type="textarea" :rows="12" :readonly="!canWriteKeys || keyEditor.truncated" /></el-form-item>
+        <el-form-item :label="t('database.redisKey.ttl', 'TTL in seconds (0 = permanent)')"><el-input-number v-model="keyEditor.ttl" :min="0" :max="315360000" :disabled="!canWriteKeys || keyEditor.truncated" /></el-form-item>
+        <el-alert v-if="keyEditor.truncated" :closable="false" type="warning" :title="t('database.redisKey.pagedReadOnly', 'This is a partial view. Editing is disabled to prevent replacing the full collection with one page.')" />
+        <el-space>
+          <el-button v-if="keyEditor.cursor || keyEditor.offset" @click="openKey(keyEditor.key, true)">{{ t('database.redisKey.next', 'Next values') }}</el-button>
+          <el-button v-if="!keyEditor.isNew && canWriteKeys && keyEditor.type !== 'none'" type="danger" @click="mutateKey(true)">{{ t('database.redisKey.delete', 'Delete key') }}</el-button>
+        </el-space>
+      </el-form>
+    </CustomDrawer>
   </div>
 </template>
 

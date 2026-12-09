@@ -1,4 +1,19 @@
 export default {
+  redisKey: {
+    "add": "新增键",
+    "view": "查看 / 编辑",
+    "title": "Redis 键",
+    "database": "逻辑数据库",
+    "value": "键值",
+    "ttl": "过期秒数（0 为永久）",
+    "format": "string 填写文本；hash 填写 JSON 字符串对象；list/set 填写 JSON 字符串数组；zset 填写成员到分数的 JSON 对象。上限：1 MB / 1000 项。",
+    "pagedReadOnly": "当前是集合的部分内容，仅允许浏览，避免将整集合覆盖为当前页。",
+    "next": "下一页键值",
+    "delete": "删除键",
+    "invalidJSON": "当前类型需要有效的 JSON 值",
+    "completed": "Redis 键操作已完成",
+    "queued": "任务已提交，可在数据库任务中查看结果。"
+},
   allocatedCapacity: '独立 InnoDB 表空间的已分配空间下限；不包含共享表空间。',
   capacityEstimate: "容量（分配下限 / 估算）",
   networkNotice: "连接以服务器实际监听配置为准。仅监听本机时不接受远程连入，但不影响面板连接远程数据库；需要远程访问时，请先检查授权和防火墙，再通过组件配置修改监听。",
