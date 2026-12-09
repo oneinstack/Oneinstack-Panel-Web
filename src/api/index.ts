@@ -117,6 +117,7 @@ class RequestHttp {
 
     return {
       blob: response.data,
+      headers: response.headers,
       disposition: String(response.headers["content-disposition"] || ""),
       contentType: String(response.headers["content-type"] || response.data.type || ""),
     };

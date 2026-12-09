@@ -42,6 +42,11 @@ export default {
   chainDescription: '{message}；校验 {count} 条，检查点序号 {sequence}',
   exportFailed: '导出审计日志失败',
   exportSuccess: '审计日志已导出',
+  exportPartial: '本批导出 {count} 条，当前筛选共 {total} 条。可继续导出更早的记录。',
+  exportNext: '继续导出更早记录',
+  latestCheckpoint: '最近清理检查点 #{sequence} · {time}',
+  checkpointValid: '签名校验通过',
+  checkpointInvalid: '签名校验失败',
   noRecords: '当前筛选条件下没有审计记录',
   locateCluster: '定位',
   clusterActions: {

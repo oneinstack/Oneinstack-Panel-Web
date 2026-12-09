@@ -46,6 +46,7 @@ interface AuditStats {
   retentionDays: number;
   cleanupSchedule: string;
   exportMaxRows: number;
+  checkpoint?: { throughSequence: number; updatedAt: string; signatureDigest: string; valid: boolean } | null;
 }
 
 const t = (key: string, fallback?: string, params?: Record<string, any>) => {
@@ -57,6 +58,7 @@ const router = useRouter();
 const loading = ref(false);
 const verifying = ref(false);
 const exporting = ref(false);
+const nextExport = ref<{ beforeSequence: string; filterKey: string }>();
 const canReadAudit = computed(() => hasOperationAccess('audit', 'read', {
   actions: ['audit.read', 'audit.log.read']
 }))
@@ -241,15 +243,29 @@ const verifyChain = async () => {
   }
 };
 
-const exportEvents = async () => {
+const exportEvents = async (continueExport = false) => {
   if (!canReadAudit.value) return
+  const params = queryParams(false);
+  const filterKey = JSON.stringify(params);
+  const beforeSequence = continueExport && nextExport.value?.filterKey === filterKey
+    ? nextExport.value.beforeSequence
+    : undefined;
   exporting.value = true;
   try {
-    await Api.exportAuditEvents(
-      queryParams(false),
+    const { headers } = await Api.exportAuditEvents(
+      { ...params, beforeSequence },
       `oneinstack-audit-${Date.now()}.csv`,
     );
-    ElMessage.success(t("audit.exportSuccess", "Audit logs exported"));
+    const next = String(headers['x-next-before-sequence'] || '');
+    nextExport.value = next ? { beforeSequence: next, filterKey } : undefined;
+    if (headers['x-truncated'] === 'true') {
+      ElMessage.warning(t('audit.exportPartial', undefined, {
+        count: headers['x-exported-rows'],
+        total: headers['x-total-rows'],
+      }));
+    } else {
+      ElMessage.success(t("audit.exportSuccess", "Audit logs exported"));
+    }
     await Promise.all([loadEvents(), loadStats()]);
   } catch (error: any) {
     // ElMessage.error(
@@ -297,9 +313,14 @@ onMounted(async () => {
         <el-button v-if="canReadAudit" :loading="verifying" @click="verifyChain">{{
           $t("audit.verifyIntegrity")
         }}</el-button>
-        <el-button v-if="canReadAudit" type="primary" :loading="exporting" @click="exportEvents">{{
+        <el-button v-if="canReadAudit" type="primary" :loading="exporting" @click="exportEvents()">{{
           $t("audit.exportCsv")
         }}</el-button>
+        <el-button
+          v-if="canReadAudit && nextExport?.filterKey === JSON.stringify(queryParams(false))"
+          :disabled="exporting"
+          @click="exportEvents(true)"
+        >{{ $t('audit.exportNext') }}</el-button>
       </div>
     </div>
 
@@ -495,6 +516,11 @@ onMounted(async () => {
             maxRows: stats.exportMaxRows || "—",
           })
         }}
+      </div>
+      <div class="policy-note" v-if="stats.checkpoint">
+        {{ $t('audit.latestCheckpoint', { sequence: stats.checkpoint.throughSequence, time: formatTime(stats.checkpoint.updatedAt) }) }}
+        {{ $t(stats.checkpoint.valid ? 'audit.checkpointValid' : 'audit.checkpointInvalid') }}
+        <code style="overflow-wrap: anywhere">{{ stats.checkpoint.signatureDigest }}</code>
       </div>
     </div>
 

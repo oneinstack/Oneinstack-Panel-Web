@@ -42,6 +42,11 @@ export default {
   chainDescription: '{message}; verified {count} records, checkpoint sequence {sequence}',
   exportFailed: 'Failed to export audit logs',
   exportSuccess: 'Audit logs exported',
+  exportPartial: 'Exported {count} of {total} matching records in this batch. Continue to export older records.',
+  exportNext: 'Export older records',
+  latestCheckpoint: 'Latest retention checkpoint #{sequence} · {time}',
+  checkpointValid: 'Signature verified',
+  checkpointInvalid: 'Signature verification failed',
   noRecords: 'No audit records match the current filters',
   locateCluster: 'Locate',
   clusterActions: {

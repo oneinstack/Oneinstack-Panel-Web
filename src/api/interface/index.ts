@@ -1,4 +1,4 @@
-import type { AxiosRequestConfig, InternalAxiosRequestConfig } from "axios";
+import type { AxiosRequestConfig, AxiosResponse, InternalAxiosRequestConfig } from "axios";
 
 export interface RequestOptions extends AxiosRequestConfig {
   /** 是否禁止请求层自动展示错误提示 */
@@ -39,6 +39,7 @@ export interface ErrorPayload {
 
 export interface BlobResponse {
   blob: Blob;
+  headers: AxiosResponse["headers"];
   disposition: string;
   contentType: string;
 }
