@@ -167,7 +167,7 @@ export default {
     hotlinkDescription: '根据 Referer 拒绝其他站点直接引用本站静态资源。', enableHotlink: '启用防盗链', allowEmptyReferer: '允许空 Referer', allowedDomains: '允许的来源域名', protectedExtensions: '保护的扩展名',
     tamperTitle: '站点配置防篡改', tamperDescription: '比较可信配置与实际站点文件，发现外部修改后自动恢复。', managedProtection: '受管配置保护', managedProtectionTip: '不会锁定网站业务文件，也不会影响正常发布。',
     securityDescription: '启用基础安全响应头，并拒绝访问敏感目录或文件路径。', securityHeaders: '安全响应头', enable: '启用', deniedPaths: '禁止访问路径',
-    logDescription: '查看站点最近日志', accessLogOption: '访问日志', errorLogOption: '错误日志', lines: '{count} 行', noLogs: '当前暂无日志',
+    logTailNotice: '仅显示最近 {lines} 行，原日志文件大小为 {size} 字节。', logDescription: '查看站点最近日志', accessLogOption: '访问日志', errorLogOption: '错误日志', lines: '{count} 行', noLogs: '当前暂无日志',
     alertsDescription: '今日响应流量达到阈值时，在面板运行日志中产生站点告警。', enableTrafficAlert: '启用流量告警', alertThreshold: '告警阈值（字节）',
     otherDescription: '管理网站有效期、备注与日志开关。', expirationPlaceholder: '不设置表示永久有效', remark: '网站备注', accessLogLabel: '访问日志', errorLogLabel: '错误日志', recordAccessLog: '记录访问日志', recordErrorLog: '记录错误日志', saveLogs: '预览日志配置', saveProfile: '预览基本信息变更',
     published: { binding: '子目录绑定已发布', directory: '网站目录设置已发布', access: '访问限制已发布', traffic: '流量限制已发布', rewrite: '伪静态规则已发布', documents: '默认文档已发布', php: 'PHP 运行环境已切换', redirect: '重定向规则已发布', proxy: '反向代理规则已发布', hotlink: '防盗链设置已发布', tamper: '防篡改设置已更新', security: '网站安全设置已发布', alerts: '网站告警设置已更新', logs: '日志设置已发布' }

@@ -15,6 +15,7 @@ import {
 } from '@element-plus/icons-vue'
 import CardTabs from '@/components/card-tabs.vue'
 import CustomTable from '@/components/custom-table.vue'
+import { useRoute } from 'vue-router'
 import { Api } from '@/api/modules'
 import type { FormItem } from '@/components/custom-form.vue'
 import { FormInstance } from 'element-plus'
@@ -34,6 +35,8 @@ const t = (key: string, fallback?: string, params?: Record<string, any>) => {
   const value = (i18n.t as any)(key, params)
   return value && value !== key ? value : fallback || key
 }
+const route = useRoute()
+const phpMigrationMode = computed(() => route.query.phpMigration === '1')
 const canReadWebsite = computed(() => hasWebsiteButtonAccess('read'))
 const canCreateWebsite = computed(() => hasWebsiteButtonAccess('create'))
 const canUpdateWebsite = computed(() => hasWebsiteButtonAccess('update'))
@@ -1008,6 +1011,7 @@ loadServiceStatuses()
 <template>
   <div class="website-container">
     <card-tabs :list="conf.tabs.list" :active-index="conf.tabs.activeIndex" :click-active="conf.tabs.clickActive" />
+    <el-alert v-if="phpMigrationMode && conf.website.params.type === 'php'" :title="t('software.phpWebsiteMigrationNote')" type="info" show-icon :closable="false" />
     <section class="website-console">
       <div class="website-console__main">
         <div class="website-console__actions">
@@ -1222,7 +1226,7 @@ loadServiceStatuses()
               :icon="Setting"
               @click="settingsDrawer.open(row)"
             >
-              <span class="website-action-btn__label">{{ $t('website.settings') }}</span>
+              <span class="website-action-btn__label">{{ phpMigrationMode && row.type === 'php' && row.origin !== 'oneinstack-script' ? t('software.phpMigrateWebsite') : $t('website.settings') }}</span>
             </el-button>
             <el-button
               v-if="canDeleteWebsite"
@@ -1416,6 +1420,7 @@ loadServiceStatuses()
     <website-settings-drawer
       v-model="settingsDrawer.show"
       :website="settingsDrawer.website"
+      :open-php-settings="phpMigrationMode"
       :can-write="canManageWebsiteSettings"
       :can-toggle="canToggleWebsite"
       :can-ssl="canManageWebsiteSsl"

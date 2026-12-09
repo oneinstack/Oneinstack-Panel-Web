@@ -14,6 +14,7 @@ interface Props {
   modelValue: boolean
   website: Record<string, any> | null
   canWrite?: boolean
+  openPhpSettings?: boolean
   canToggle?: boolean
   canSsl?: boolean
   canConfigRead?: boolean
@@ -36,7 +37,7 @@ const state = reactive({
   document: null as any,
   settings: {} as any,
   config: { loading: false, saving: false, loaded: false, content: '', revision: '', path: '', error: '' },
-  logs: { loading: false, type: 'access' as 'access' | 'error', lines: 300, content: '', path: '' }
+  logs: { loading: false, type: 'access' as 'access' | 'error', lines: 300, content: '', path: '', truncated: false, returnedLines: 0, size: 0 }
 })
 const activeMenu = ref('domain')
 const phpRuntimes = ref<Array<{ version: string; backend: string; ready: boolean }>>([])
@@ -127,8 +128,8 @@ const hydrateDocument = (data: any) => {
     ssl_enabled: runtime.ssl_enabled,
     certificate_status: runtime.certificate_status,
     certificate_expires_at: runtime.certificate_expires_at,
-    today_traffic_bytes: runtime.today_traffic_bytes,
-    today_requests: runtime.today_requests
+    today_traffic_bytes: data.website?.today_traffic_bytes ?? runtime.today_traffic_bytes,
+    today_requests: data.website?.today_requests ?? runtime.today_requests
   }
   state.document = data
 }
@@ -201,12 +202,16 @@ watch([() => props.modelValue, () => props.website?.id], ([value]) => {
   state.saving = false
   statusLoading.value = false
   Object.assign(state.config, { loading: false, saving: false, loaded: false, content: '', revision: '', path: '', error: '' })
-  Object.assign(state.logs, { loading: false, content: '', path: '' })
+  Object.assign(state.logs, { loading: false, content: '', path: '', truncated: false, returnedLines: 0, size: 0 })
   domainLines.value = ''
   expiresAt.value = undefined
   certificate.show = false
   if (!value) return
-  selectMenu(isAdopted.value && canReadConfig.value ? 'config' : 'domain')
+  if (isAdopted.value) {
+    selectMenu(canReadConfig.value ? 'config' : 'domain')
+  } else {
+    selectMenu(props.openPhpSettings && props.website?.type === 'php' ? 'php' : 'domain')
+  }
   void load()
 }, { flush: 'sync' })
 
@@ -333,6 +338,9 @@ const loadLog = async () => {
     if (!viewIsCurrent(generation, websiteId) || sequence !== logSequence) return
     state.logs.content = data.content || ''
     state.logs.path = data.path || ''
+    state.logs.truncated = data.truncated === true
+    state.logs.returnedLines = data.lines || 0
+    state.logs.size = data.size || 0
   } finally { if (viewIsCurrent(generation, websiteId) && sequence === logSequence) state.logs.loading = false }
 }
 const addBinding = () => { if (canWrite.value) state.settings.bindings.push({ path: '', directory: '', enabled: true }) }
@@ -454,7 +462,7 @@ const openCertificate = () => {
           </section>
 
           <section v-else-if="activeMenu === 'traffic'" class="setting-panel">
-            <div class="metric-strip"><div><span>{{ t('website.todayTraffic') }}</span><strong>{{ formatBytes(props.website?.today_traffic_bytes) }}</strong></div><div><span>{{ t('website.settingsDrawer.todayRequests') }}</span><strong>{{ Number(props.website?.today_requests || 0).toLocaleString() }}</strong></div><div><span>{{ t('website.settingsDrawer.metricSource') }}</span><strong>{{ t('website.settingsDrawer.accessLog') }}</strong></div></div>
+            <div class="metric-strip"><div><span>{{ t('website.todayTraffic') }}</span><strong>{{ formatBytes(currentWebsite.today_traffic_bytes) }}</strong></div><div><span>{{ t('website.settingsDrawer.todayRequests') }}</span><strong>{{ Number(currentWebsite.today_requests || 0).toLocaleString() }}</strong></div><div><span>{{ t('website.settingsDrawer.metricSource') }}</span><strong>{{ t('website.settingsDrawer.accessLog') }}</strong></div></div>
             <el-form label-position="top" class="settings-form form-grid"><el-form-item :label="t('website.settingsDrawer.requestRate')"><el-input-number v-model="state.settings.rate_limit_kb" :min="0" :max="10485760" :disabled="!canWrite" controls-position="right" /><small>{{ t('website.settingsDrawer.unlimitedTip') }}</small></el-form-item><el-form-item :label="t('website.settingsDrawer.rateAfter')"><el-input-number v-model="state.settings.rate_limit_after_kb" :min="0" :max="10485760" :disabled="!canWrite" controls-position="right" /></el-form-item></el-form>
             <div class="panel-actions"><el-button type="primary" :loading="state.saving" :disabled="!canWrite" @click="saveSettings(t('website.settingsDrawer.published.traffic'))">{{ t('website.settingsDrawer.savePublish') }}</el-button></div>
           </section>
@@ -487,7 +495,7 @@ const openCertificate = () => {
 
           <section v-else-if="activeMenu === 'php'" class="setting-panel">
             <div class="panel-heading"><div><h3>{{ t('website.settingsDrawer.menus.php') }}</h3><p>{{ t('website.settingsDrawer.phpDescription') }}</p></div></div>
-            <el-form label-position="top" class="settings-form"><el-form-item :label="t('website.settingsDrawer.phpRuntime')"><el-select v-model="state.settings.php_backend" :disabled="!canWrite" filterable allow-create default-first-option style="width: 100%"><el-option v-for="runtime in phpRuntimes" :key="runtime.version" :value="runtime.backend" :label="`PHP ${runtime.version} · ${runtime.backend}`" :disabled="!runtime.ready" /></el-select></el-form-item></el-form>
+            <el-form label-position="top" class="settings-form"><el-form-item :label="t('website.settingsDrawer.phpRuntime')"><el-select v-model="state.settings.php_backend" :disabled="!canWrite" filterable :allow-create="!openPhpSettings" default-first-option style="width: 100%"><el-option v-for="runtime in phpRuntimes" :key="runtime.version" :value="runtime.backend" :label="`PHP ${runtime.version} · ${runtime.backend}`" :disabled="!runtime.ready" /></el-select></el-form-item></el-form>
             <el-alert :title="t('website.settingsDrawer.phpWarning')" type="info" :closable="false" show-icon />
             <div class="panel-actions"><el-button type="primary" :loading="state.saving" :disabled="!canWrite" @click="saveSettings(t('website.settingsDrawer.published.php'))">{{ t('website.settingsDrawer.savePublish') }}</el-button></div>
           </section>
@@ -527,6 +535,12 @@ const openCertificate = () => {
 
           <section v-else-if="activeMenu === 'logs'" class="setting-panel setting-panel--fill">
             <div class="panel-heading"><div><h3>{{ t('website.settingsDrawer.menus.logs') }}</h3><p>{{ state.logs.path || t('website.settingsDrawer.logDescription') }}</p></div><div class="heading-actions"><el-select v-model="state.logs.type" @change="loadLog"><el-option :label="t('website.settingsDrawer.accessLogOption')" value="access" /><el-option :label="t('website.settingsDrawer.errorLogOption')" value="error" /></el-select><el-select v-model="state.logs.lines" @change="loadLog"><el-option v-for="count in [100, 300, 1000]" :key="count" :value="count" :label="t('website.settingsDrawer.lines', { count })" /></el-select><el-button :icon="Refresh" :loading="state.logs.loading" @click="loadLog">{{ t('common.refresh') }}</el-button></div></div>
+            <el-alert
+              v-if="state.logs.truncated"
+              :title="t('website.settingsDrawer.logTailNotice', { lines: state.logs.returnedLines, size: state.logs.size })"
+              type="info"
+              :closable="false"
+            />
             <pre class="log-viewer">{{ state.logs.content || t('website.settingsDrawer.noLogs') }}</pre>
           </section>
 
