@@ -112,6 +112,7 @@ export default {
   versionSelect: '版本选择',
   version: '版本',
   selectVersion: '请选择版本',
+  noAvailableVersion: '当前系统暂无可用的安装或升级版本，请检查软件目录同步状态和系统兼容性。升级不能选择低于当前已安装版本的版本。',
   recommended: '推荐',
   versionLimitHint: '最大支持版本线：{versions}',
   versionLimitError: '软件版本必须属于以下版本线：{versions}',
@@ -165,6 +166,7 @@ export default {
     docker: '容器运行环境与 Docker 服务管理'
   },
   uninstallDataPolicyTitle: '选择卸载数据策略',
+  previewUninstall: '预览卸载',
   uninstallDataPolicyMessage: '保留数据可用于后续受控恢复；删除数据后无法恢复。请选择本次卸载方式。',
   preserveDataAndUninstall: '保留数据并卸载',
   deleteDataAndUninstall: '删除数据并卸载',

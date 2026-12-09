@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
-import { ElMessage, ElMessageBox, FormInstance } from 'element-plus'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { ElMessage, FormInstance } from 'element-plus'
 import { useRoute } from 'vue-router'
 import { ChildEmits, ChildProps } from '../index.vue'
 import CustomDrawer from '@/components/custom-drawer.vue'
@@ -18,6 +18,8 @@ import i18n from '@/lang'
 import { hasSoftwareButtonAccess } from '../access'
 import System from '@/utils/System'
 import { hasOperationAccess } from '@/utils/access'
+import { hasDatabaseButtonAccess } from '../../database/access'
+import { openPhpMyAdmin } from '@/utils/phpMyAdmin'
 
 const softwareTaskStore = useSoftwareTaskStore()
 const route = useRoute()
@@ -166,6 +168,7 @@ const drawer = reactive({
 const recentTasks = computed(() => softwareTaskStore.recentTasks())
 const canReadSoftware = computed(() => hasSoftwareButtonAccess('read'))
 const canReadContainers = computed(() => hasOperationAccess('container', 'read'))
+const canAccessPhpMyAdmin = computed(() => hasDatabaseButtonAccess('mysql.phpmyadmin'))
 const canInstallSoftware = computed(() => hasSoftwareButtonAccess('install'))
 const canUpdateSoftware = computed(() => hasSoftwareButtonAccess('update'))
 const canUninstallSoftware = computed(() => hasSoftwareButtonAccess('uninstall'))
@@ -301,7 +304,9 @@ const isScriptAdopted = (item: any) => item.origin === 'oneinstack-script'
 
 const hasUpgrade = (item: any) =>
   isInstalled(item) && item.isUpdate === true &&
-  !!recommendedVersion(item) && (recommendedVersion(item) !== item.install_version || item.installedPackageVersion !== item.latestPackageVersion)
+  !!item.recommendedVersion && (componentPackageUpdate(item)
+    ? !!item.installedPackageVersion && !!item.latestPackageVersion && item.installedPackageVersion !== item.latestPackageVersion
+    : ['software_version', 'both'].includes(item.updateReason) && item.recommendedVersion !== item.install_version)
 
 const serviceStateLabel = (status?: ComponentServiceStatus) => {
   if (!status) return t('software.statusReading', 'Reading status')
@@ -481,6 +486,19 @@ const getInstallVersions = (item: any): string[] => Array.from(new Set<string>(
     .map((version: unknown) => String(version || '').trim())
     .filter(Boolean)
 ))
+
+const ensureInstallVersions = (item: any): boolean => {
+  if (getInstallVersions(item).length > 0) return true
+  ElMessage.warning({
+    message: [
+      t('software.noAvailableVersion'),
+      item?.securityWarning
+    ].filter(Boolean).join(' '),
+    duration: 10000,
+    showClose: true
+  })
+  return false
+}
 
 const isSoftwareVersionField = (field: any) => {
   const key = String(field?.key || field?.prop || '').toLowerCase()
@@ -763,7 +781,7 @@ const openInstallForm = (
   operation: 'install' | 'upgrade' = 'install',
   credentials: Record<string, string> = {}
 ) => {
-  if (!item) return
+  if (!item || !ensureInstallVersions(item)) return
   showPackageUpdateHint.value = operation === 'upgrade' && componentPackageUpdate(item)
   adviceEnabled.value = operation === 'install' && ['redis', 'db', 'php'].includes(item.key) && !isInstalled(item)
   adviceBlocked.value = adviceEnabled.value
@@ -809,7 +827,7 @@ const openInstallForm = (
   drawer.size = installForm.items.length <= 2
     ? 'min(620px, 94vw)'
     : 'min(760px, 94vw)'
-  drawer.title = t(
+  drawer.title = showPackageUpdateHint.value ? t('software.updateComponentPackage', 'Update component') : t(
     operation === 'upgrade' ? 'software.upgradeTitle' : 'software.installTitle',
     operation === 'upgrade' ? 'Upgrade {name}' : 'Install {name}',
     { name: item.name }
@@ -850,6 +868,7 @@ const requestUpgradeCredentials = async (item: any): Promise<Record<string, stri
 }
 
 const openUpgradeForm = async (item: any, requestedVersion = ''): Promise<boolean> => {
+  if (!item || !ensureInstallVersions(item)) return false
   const credentials = await requestUpgradeCredentials(item)
   if (credentials === null) return false
   if (!item?.credentialConfigured && hasPasswordInstallField(item)) {
@@ -995,55 +1014,20 @@ const retryTaskFromRoute = async (taskId: string) => {
   await System.router.replace({ path: route.path, query }).catch(() => undefined)
 }
 
-const selectUninstallDataPolicy = async (): Promise<'preserve' | 'delete' | ''> => {
-  try {
-    await ElMessageBox.confirm(
-      t('software.uninstallDataPolicyMessage', 'Preserved data can be restored later. Deleted data cannot be recovered. Choose how to uninstall this component.'),
-      t('software.uninstallDataPolicyTitle', 'Choose uninstall data policy'),
-      {
-        type: 'warning',
-        distinguishCancelAndClose: true,
-        closeOnClickModal: false,
-        customClass: 'uninstall-data-policy-message-box',
-        confirmButtonClass: 'el-button--danger',
-        confirmButtonText: t('software.deleteDataAndUninstall', 'Delete data and uninstall'),
-        cancelButtonText: t('software.preserveDataAndUninstall', 'Preserve data and uninstall')
-      }
-    )
-    return 'delete'
-  } catch (action) {
-    return action === 'cancel' ? 'preserve' : ''
-  }
-}
-
 const supportsArchiveRetention = (item: any) => {
   return item.archiveRetentionSupported === true
 }
 
-const selectArchiveRetention = async (): Promise<30 | 0 | null> => {
-  try {
-    await ElMessageBox.confirm(
-      t('software.archiveRetentionMessage', 'Keep uninstall archives for 30 days and preserve the newest snapshot. Expired archives are deleted automatically and cannot be restored without an external backup or reinstall.'),
-      t('software.archiveRetentionTitle', 'Uninstall archive retention'),
-      {
-        type: 'warning', distinguishCancelAndClose: true, closeOnClickModal: false,
-        confirmButtonText: t('software.archiveRetentionEnable', 'Enable 30 day cleanup'),
-        cancelButtonText: t('software.archiveRetentionKeep', 'Keep indefinitely')
-      }
-    )
-    return 30
-  } catch (action) {
-    return action === 'cancel' ? 0 : null
-  }
-}
+const uninstallOptions = reactive({
+  show: false,
+  item: null as any,
+  dataPolicy: 'preserve' as 'preserve' | 'delete',
+  archiveRetentionDays: 30 as 30 | 0
+})
 
-const handleUninstall = async (item: any) => {
+const executeUninstall = async (item: any, dataPolicy: 'preserve' | 'delete', archiveRetentionDays: 30 | 0) => {
   if (submitting.value || !canReadSoftware.value || !canUninstallSoftware.value) return
   const version = item.install_version || item.versions?.[0] || ''
-  const dataPolicy = isScriptAdopted(item) ? 'preserve' : await selectUninstallDataPolicy()
-  if (!dataPolicy) return
-  const archiveRetentionDays = !isScriptAdopted(item) && supportsArchiveRetention(item) ? await selectArchiveRetention() : 0
-  if (archiveRetentionDays === null) return
   submitting.value = true
   try {
     const request = {
@@ -1067,6 +1051,24 @@ const handleUninstall = async (item: any) => {
   } finally {
     submitting.value = false
   }
+}
+
+const handleUninstall = async (item: any) => {
+  if (submitting.value || !canReadSoftware.value || !canUninstallSoftware.value) return
+  if (isScriptAdopted(item)) return executeUninstall(item, 'preserve', 0)
+  uninstallOptions.item = item
+  uninstallOptions.dataPolicy = 'preserve'
+  uninstallOptions.archiveRetentionDays = 30
+  uninstallOptions.show = true
+}
+
+const previewUninstall = async () => {
+  const item = uninstallOptions.item
+  if (!item || submitting.value) return
+  const { dataPolicy, archiveRetentionDays } = uninstallOptions
+  uninstallOptions.show = false
+  await nextTick()
+  await executeUninstall(item, dataPolicy, supportsArchiveRetention(item) ? archiveRetentionDays : 0)
 }
 
 const handleNginxMigration = async (item: any) => {
@@ -1098,7 +1100,7 @@ const handleRedisMigration = async (item: any) => {
 }
 
 const handleUpgrade = async (item: any) => {
-  if (isScriptAdopted(item) || !canReadSoftware.value || !canUpdateSoftware.value) return
+  if (isScriptAdopted(item) || !hasUpgrade(item) || !canReadSoftware.value || !canUpdateSoftware.value) return
   const task = activeTask(item)
   if (task) {
     showTask(task.id)
@@ -1180,12 +1182,13 @@ watch(
     <div class="section-header">
       <div class="title">{{ t('software.apps', 'Apps') }}</div>
       <el-popover
-        v-if="recentTasks.length && canReadSoftwareTask"
+        v-if="canReadSoftwareTask"
         v-model:visible="taskPopoverVisible"
         placement="bottom-end"
         width="360"
         trigger="click"
         popper-class="software-task-popover"
+        @show="softwareTaskStore.loadAll()"
       >
         <template #reference>
           <el-button plain>
@@ -1198,6 +1201,7 @@ watch(
           </el-button>
         </template>
         <div class="task-center-list">
+          <el-empty v-if="!recentTasks.length && !softwareTaskStore.loading" :description="t('common.noData')" :image-size="60" />
           <div v-if="softwareTaskStore.stats" class="task-stats">
             <span>{{ t('software.recentTaskCount', '{count} tasks in the last 30 days', { count: softwareTaskStore.stats.total }) }}</span>
             <strong>{{ t('software.successRate', 'Success rate {rate}%', { rate: softwareTaskStore.stats.successRate }) }}</strong>
@@ -1220,6 +1224,33 @@ watch(
         </div>
       </el-popover>
     </div>
+
+    <CustomDrawer
+      v-model:visible="uninstallOptions.show"
+      :title="t('software.uninstallDataPolicyTitle')"
+      :confirm-text="t('software.previewUninstall')"
+      :on-confirm="previewUninstall"
+      :loading="submitting"
+      :destroy-on-close="true"
+      :append-to-body="true"
+    >
+      <el-form label-position="top">
+        <el-form-item :label="t('software.uninstallDataPolicyTitle')">
+          <el-radio-group v-model="uninstallOptions.dataPolicy">
+            <el-radio value="preserve">{{ t('software.preserveDataAndUninstall') }}</el-radio>
+            <el-radio value="delete">{{ t('software.deleteDataAndUninstall') }}</el-radio>
+          </el-radio-group>
+        </el-form-item>
+        <el-alert :title="t('software.uninstallDataPolicyMessage')" :type="uninstallOptions.dataPolicy === 'delete' ? 'error' : 'info'" :closable="false" />
+        <el-form-item v-if="uninstallOptions.item && supportsArchiveRetention(uninstallOptions.item)" :label="t('software.archiveRetentionTitle')" style="margin-top: 20px">
+          <el-radio-group v-model="uninstallOptions.archiveRetentionDays">
+            <el-radio :value="30">{{ t('software.archiveRetentionEnable') }}</el-radio>
+            <el-radio :value="0">{{ t('software.archiveRetentionKeep') }}</el-radio>
+          </el-radio-group>
+        </el-form-item>
+        <el-alert v-if="uninstallOptions.item && supportsArchiveRetention(uninstallOptions.item)" :title="t('software.archiveRetentionMessage')" type="info" :closable="false" />
+      </el-form>
+    </CustomDrawer>
 
     <div class="list">
       <template v-if="list.length">
@@ -1408,6 +1439,7 @@ watch(
                   </el-button>
                 </template>
                 <template v-else-if="!activeTask(item) && isInstalled(item)">
+                  <el-button v-if="item.key === 'phpmyadmin' && canAccessPhpMyAdmin" type="primary" link @click="openPhpMyAdmin()">{{ $t('database.phpMyAdmin.open') }}</el-button>
                   <button v-if="item.key === 'php' && !isScriptAdopted(item) && canInstallSoftware" type="button" class="btn" :disabled="item.installable === false || submitting" @click="openInstallForm(item); installForm.value['parallel-runtime'] = 'true'">{{ t('software.installParallelPhp') }}</button>
                   <button
                     v-if="isScriptAdopted(item) && item.component === 'nginx' && canReadSoftware && canUpdateSoftware"
@@ -1428,7 +1460,7 @@ watch(
                     {{ t('software.redisMigration') }}
                   </button>
                   <button
-                    v-if="!isScriptAdopted(item) && (hasUpgrade(item) || item.securityWarning) && canUpdateSoftware"
+                    v-if="!isScriptAdopted(item) && hasUpgrade(item) && canUpdateSoftware"
                     type="button"
                     class="btn upgrade"
                     @click="handleUpgrade(item)"

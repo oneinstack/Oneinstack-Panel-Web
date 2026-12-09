@@ -397,7 +397,7 @@ const catalogDetail = computed(() => {
           </el-tabs>
           <div class="search-wrap">
             <search-input v-model="conf.list.params.name" :placeholder="$t('common.searchKeywordPlaceholder')" @search="conf.list.onSearch" />
-            <el-dropdown v-if="canRefreshDiscovery" :disabled="discoveryLoading" @command="handleMaintenanceCommand">
+            <el-dropdown v-if="canRefreshDiscovery" trigger="click" :disabled="discoveryLoading" @command="handleMaintenanceCommand">
               <el-button :loading="discoveryLoading">{{ t('software.maintenance', 'Maintenance') }}</el-button>
               <template #dropdown>
                 <el-dropdown-menu>

@@ -112,6 +112,7 @@ export default {
   versionSelect: 'Version select',
   version: 'Version',
   selectVersion: 'Select version',
+  noAvailableVersion: 'No installation or upgrade version is available for this system. Check the software catalog sync status and system compatibility. Upgrades cannot use a version older than the installed version.',
   recommended: 'Recommended',
   versionLimitHint: 'Maximum supported version line: {versions}',
   versionLimitError: 'Software version must match one of these version lines: {versions}',
@@ -165,6 +166,7 @@ export default {
     docker: 'Container runtime and Docker service management'
   },
   uninstallDataPolicyTitle: 'Choose uninstall data policy',
+  previewUninstall: 'Preview uninstall',
   uninstallDataPolicyMessage: 'Preserved data can be restored later. Deleted data cannot be recovered. Choose how to uninstall this component.',
   preserveDataAndUninstall: 'Preserve data and uninstall',
   deleteDataAndUninstall: 'Delete data and uninstall',
