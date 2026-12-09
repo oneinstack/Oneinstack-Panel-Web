@@ -502,13 +502,23 @@ const getInstallVersions = (item: any): string[] => Array.from(new Set<string>(
     .filter(Boolean)
 ))
 
-const ensureInstallVersions = (item: any): boolean => {
-  if (getInstallVersions(item).length > 0) return true
+type SoftwareActionAvailability = { allowed: boolean; code?: string; message?: string }
+const actionAvailability = (item: any, operation: 'install' | 'upgrade'): SoftwareActionAvailability | undefined =>
+  operation === 'upgrade' ? item?.upgradeAvailability : item?.installAvailability
+
+const unavailableActionReason = (item: any): string => {
+  const availability = actionAvailability(item, isInstalled(item) ? 'upgrade' : 'install')
+  if (!availability || availability.allowed || (availability.code === 'current_branch_latest' && !item.securityWarning)) return ''
+  return availability.message || t('software.noAvailableVersion')
+}
+
+const ensureActionAvailable = (item: any, operation: 'install' | 'upgrade'): boolean => {
+  const availability = actionAvailability(item, operation)
+  // Existing same-version configuration and PHP runtime maintenance also use
+  // this form. "Latest" is informational; task admission validates the action.
+  if ((availability?.allowed !== false || availability?.code === 'current_branch_latest') && getInstallVersions(item).length > 0) return true
   ElMessage.warning({
-    message: [
-      t('software.noAvailableVersion'),
-      item?.securityWarning
-    ].filter(Boolean).join(' '),
+    message: availability?.message || t('software.noAvailableVersion'),
     duration: 10000,
     showClose: true
   })
@@ -798,7 +808,7 @@ const openInstallForm = (
   parallelPHP = false
 ) => {
   installError.value = ''
-  if (!item || !ensureInstallVersions(item)) return
+  if (!item || !ensureActionAvailable(item, operation)) return
   showPackageUpdateHint.value = operation === 'upgrade' && componentPackageUpdate(item)
   adviceEnabled.value = operation === 'install' && ['redis', 'db', 'php'].includes(item.key) && !isInstalled(item)
   adviceBlocked.value = adviceEnabled.value
@@ -891,7 +901,7 @@ const requestUpgradeCredentials = async (item: any): Promise<Record<string, stri
 }
 
 const openUpgradeForm = async (item: any, requestedVersion = ''): Promise<boolean> => {
-  if (!item || !ensureInstallVersions(item)) return false
+  if (!item || !ensureActionAvailable(item, 'upgrade')) return false
   const credentials = await requestUpgradeCredentials(item)
   if (credentials === null) return false
   if (!item?.credentialConfigured && hasPasswordInstallField(item)) {
@@ -1098,8 +1108,10 @@ const previewUninstall = async () => {
 const openAdoptedPHPInstall = (item: any) => {
   const capability = item.phpParallelInstall
   if (!canReadSoftware.value || !canInstallSoftware.value || !capability?.versions?.length || activeTask(item)) return
-  openInstallForm({ ...item, versions: capability.versions, recommendedVersion: capability.recommendedVersion },
-    capability.recommendedVersion || '', 'install', {}, true)
+  // The backend qualifies this separate parallel-install capability; the
+  // adopted runtime's ordinary-upgrade block still applies to its own actions.
+  openInstallForm({ ...item, versions: capability.versions, recommendedVersion: capability.recommendedVersion,
+    installAvailability: { allowed: true } }, capability.recommendedVersion || '', 'install', {}, true)
 }
 
 const canMigratePHPWebsites = computed(() => hasWebsiteButtonAccess('read') && hasWebsiteButtonAccess('settings'))
@@ -1168,7 +1180,17 @@ const handlePHPMaintenance = async (action: 'upgrade' | 'uninstall', configurati
   }
   if (!canUpdateSoftware.value) return
   const line = version.split('.').slice(0, 2).join('.') + '.'
-  selected.versions = getInstallVersions(item).filter((value: string) => value.startsWith(line))
+  selected.versions = getInstallVersions(item).filter((value: string) =>
+    value.startsWith(line) && /^\d+\.\d+\.\d+$/.test(value) &&
+    Number(value.split('.')[2]) >= Number(version.split('.')[2])
+  )
+  // The card describes the primary runtime. This maintenance action targets
+  // the selected runtime and still uses only backend-qualified versions.
+  if (['current_branch_latest', 'upgrade_branch_unavailable'].includes(String(item.upgradeAvailability?.code || ''))) {
+    selected.upgradeAvailability = selected.versions.length > 0
+      ? { allowed: true }
+      : { ...item.upgradeAvailability, allowed: false, code: 'upgrade_branch_unavailable' }
+  }
   const installed = new Map((configuration.installParameters || []).map((field: any) => [field.key, field.value]))
   selected.params = parseParams(item.params).map((field: any) => installed.has(field.key) ? { ...field, default: installed.get(field.key) } : field)
   configDrawer.show = false
@@ -1349,8 +1371,9 @@ watch(
             </p>
             <el-alert v-if="item.containerInstanceCount" :title="`检测到 ${item.containerInstanceCount} 个运行中的容器实例；宿主机组件安装状态单独展示，请确认是否仍需安装。`" type="info" :closable="false" show-icon class="security-warning" />
             <el-alert
-              v-if="item.securityWarning"
-              :title="item.securityWarning"
+              v-if="item.securityWarning || unavailableActionReason(item)"
+              :title="item.securityWarning || unavailableActionReason(item)"
+              :description="item.securityWarning ? unavailableActionReason(item) : undefined"
               type="warning"
               :closable="false"
               show-icon
@@ -1519,9 +1542,11 @@ watch(
                     v-if="!isScriptAdopted(item) && hasUpgrade(item) && canUpdateSoftware"
                     type="button"
                     class="btn upgrade"
+                    :disabled="submitting || item.upgradeAvailability?.allowed === false || getInstallVersions(item).length === 0"
+                    :title="unavailableActionReason(item)"
                     @click="handleUpgrade(item)"
                   >
-                    {{ componentPackageUpdate(item) ? t('software.updateComponentPackage', 'Update component') : t('software.upgrade', 'Upgrade') }}
+                    {{ item.upgradeAvailability?.allowed === false ? t('software.upgradeUnavailable', 'Upgrade unavailable') : componentPackageUpdate(item) ? t('software.updateComponentPackage', 'Update component') : t('software.upgrade', 'Upgrade') }}
                   </button>
                   <button
                     v-if="canUninstallSoftware"
@@ -1538,7 +1563,8 @@ watch(
                     v-if="canInstallSoftware"
                     type="button"
                     class="btn"
-                    :disabled="item.installable === false"
+                    :disabled="item.installable === false || item.installAvailability?.allowed === false"
+                    :title="unavailableActionReason(item)"
                     :class="{ disabled: item.installable === false }"
                     @click="handleInstallClick(item)"
                   >
