@@ -272,6 +272,9 @@ onBeforeUnmount(() => {
           <template #source="{ row }">
             {{ sourceLabel(row.source) }}
             <el-tag v-if="row.rootMissing" type="warning">{{ t('website.missingRootSnapshotLabel') }}</el-tag>
+            <el-tag v-else-if="row.contentScope === 'configuration-only'" type="warning">{{ t('website.backupConfigOnly') }}</el-tag>
+            <el-tag v-else-if="row.contentScope === 'files-and-configuration'" type="success">{{ t('website.backupFilesAndConfig') }}</el-tag>
+            <el-tag v-else type="info">{{ t('website.backupScopeUnknown') }}</el-tag>
           </template>
           <template #databaseName="{ row }">{{ row.databaseName || t('website.backupDrawer.notIncluded') }}</template>
           <template #sizeBytes="{ row }">{{ formatBytes(row.sizeBytes) }}</template>

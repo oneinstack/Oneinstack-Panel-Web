@@ -1,4 +1,13 @@
 export default {
+  journalDescription: "独立读取面板 one.service 的系统日志，用于日志数据库不可用时诊断；这里只按需读取快照。",
+  openJournal: "查看系统日志",
+  backToPanel: "返回面板日志",
+  journalSnapshot: "系统日志快照",
+  journalHint: "仅显示 one.service 最近最多 500 条系统日志快照，刷新可重新读取；不代表完整历史或数据库统计。",
+  journalFallback: "面板日志读取失败时，可点击“查看系统日志”进行独立诊断。",
+  statsUnavailable: "日志统计尚不可用，未将缺失统计显示为 0。",
+  queryFailed: "日志读取失败，请查看错误原因后重试",
+
   title: '运行日志中心',
   description: '查看面板进程与 HTTP 访问日志的来源和级别',
   fullDescription: '此处仅展示面板进程与 HTTP 访问日志；ClamAV 服务文件日志请到“软件商店 → ClamAV → 配置”查看。这里使用游标和 SSE 实时续传，凭据会在写入前脱敏。',

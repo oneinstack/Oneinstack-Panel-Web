@@ -1,4 +1,13 @@
 export default {
+  journalDescription: "Reads the one.service system journal independently for diagnosis when the log database is unavailable. Snapshots are loaded on demand.",
+  openJournal: "View system journal",
+  backToPanel: "Back to panel logs",
+  journalSnapshot: "Journal snapshot",
+  journalHint: "Shows up to 500 recent one.service journal entries. Refresh to read again. This is not complete history or database statistics.",
+  journalFallback: "If panel logs fail, use “View system journal” for independent diagnostics.",
+  statsUnavailable: "Log statistics are unavailable; missing values are not reported as zero.",
+  queryFailed: "Failed to read logs. Check the error and retry.",
+
   title: 'Runtime log center',
   description: 'View sources and levels for Panel process and HTTP access logs',
   fullDescription: 'This page shows Panel process and HTTP access logs. Open Software Store → ClamAV → Configuration for ClamAV service file logs. Cursor-based SSE keeps this view current, and credentials are redacted before writing.',

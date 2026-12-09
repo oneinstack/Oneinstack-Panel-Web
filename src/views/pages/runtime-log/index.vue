@@ -50,6 +50,10 @@ const stats = ref<RuntimeLogStats>({
 })
 const loading = ref(false)
 const loadingOlder = ref(false)
+const journalMode = ref(false)
+const queryError = ref('')
+const statsAvailable = ref(false)
+let querySequence = 0
 const streamState = ref<'connecting' | 'live' | 'reconnecting' | 'paused' | 'history'>('connecting')
 const level = ref('')
 const source = ref('')
@@ -66,11 +70,11 @@ let eventSource: EventSource | undefined
 let statsTimer: ReturnType<typeof setInterval> | undefined
 
 const historicalMode = computed(() => Boolean(dateRange.value?.length))
-const canLoadOlder = computed(() => hasOlder.value && Boolean(oldestID.value) && entries.value.length < MAX_VISIBLE_LOGS)
+const canLoadOlder = computed(() => !journalMode.value && hasOlder.value && Boolean(oldestID.value) && entries.value.length < MAX_VISIBLE_LOGS)
 const canReadRuntimeLog = computed(() => hasOperationAccess('runtimeLog', 'read', {
   actions: ['runtimeLog.read', 'runtime.log.read']
 }))
-const streamLabel = computed(() => ({
+const streamLabel = computed(() => journalMode.value ? t('runtimeLog.journalSnapshot') : ({
   connecting: t('runtimeLog.connecting', '正在连接'),
   live: t('runtimeLog.live', '实时连接'),
   reconnecting: t('runtimeLog.reconnecting', '断线重连'),
@@ -96,11 +100,14 @@ const queryParams = (extra: Record<string, any> = {}) => ({
 
 let statsPending = false
 const loadStats = async () => {
-  if (!canReadRuntimeLog.value || statsPending) return
+  if (!canReadRuntimeLog.value || statsPending || journalMode.value) return
   statsPending = true
   try {
     const { data } = await Api.getRuntimeLogStats(pageRequests.signal)
     stats.value = data
+    statsAvailable.value = true
+  } catch {
+    statsAvailable.value = false
   } finally {
     statsPending = false
   }
@@ -138,9 +145,22 @@ const loadInitial = async () => {
     return
   }
   disconnectStream()
+  const sequence = ++querySequence
+  queryError.value = ''
   loading.value = true
   try {
+    if (journalMode.value) {
+      const { data } = await Api.getRuntimeJournal(500, pageRequests.signal)
+      if (sequence !== querySequence || pageRequests.signal.aborted) return
+      entries.value = data.items || []
+      oldestID.value = latestID.value = 0
+      hasOlder.value = false
+      streamState.value = 'history'
+      await scrollToBottom()
+      return
+    }
     const { data } = await Api.getRuntimeLogs(queryParams({ limit: 500 }), pageRequests.signal)
+    if (sequence !== querySequence || pageRequests.signal.aborted) return
     const result = data as RuntimeLogResult
     entries.value = (result.items || []).sort((left, right) => left.id - right.id).slice(-MAX_VISIBLE_LOGS)
     oldestID.value = entries.value[0]?.id || result.oldestId || 0
@@ -150,31 +170,46 @@ const loadInitial = async () => {
     await scrollToBottom()
     if (historicalMode.value) streamState.value = 'history'
     else connectStream()
+  } catch (error: any) {
+    if (sequence !== querySequence || pageRequests.signal.aborted) return
+    entries.value = []
+    hasOlder.value = false
+    streamState.value = 'paused'
+    queryError.value = error?.message || t('runtimeLog.queryFailed')
   } finally {
-    loading.value = false
+    if (sequence === querySequence) loading.value = false
   }
+}
+
+const toggleJournal = async () => {
+  journalMode.value = !journalMode.value
+  await loadInitial()
+  if (!journalMode.value) await loadStats()
 }
 
 const loadOlder = async () => {
   if (!canReadRuntimeLog.value || !canLoadOlder.value || loadingOlder.value) return
   loadingOlder.value = true
+  const sequence = querySequence
   try {
     const remaining = MAX_VISIBLE_LOGS - entries.value.length
     const { data } = await Api.getRuntimeLogs(queryParams({
       beforeId: oldestID.value,
       limit: Math.min(500, remaining)
     }), pageRequests.signal)
-    mergeResult(data as RuntimeLogResult, true)
+    if (sequence === querySequence && !pageRequests.signal.aborted) mergeResult(data as RuntimeLogResult, true)
   } finally {
     loadingOlder.value = false
   }
 }
 
 const catchUp = async () => {
-  if (!canReadRuntimeLog.value) return
+  if (!canReadRuntimeLog.value || journalMode.value) return
+  const sequence = querySequence
   let cursor = latestID.value
   for (let page = 0; page < 10; page++) {
     const { data } = await Api.getRuntimeLogs(queryParams({ afterId: cursor, limit: 1000 }), pageRequests.signal)
+    if (sequence !== querySequence || journalMode.value || pageRequests.signal.aborted) return
     const result = data as RuntimeLogResult
     for (const entry of result.items || []) appendEntry(entry)
     cursor = result.nextCursor || cursor
@@ -193,14 +228,17 @@ const streamURL = () => {
 }
 
 const connectStream = () => {
-  if (pageRequests.signal.aborted || historicalMode.value || streamState.value === 'paused') return
+  if (pageRequests.signal.aborted || journalMode.value || historicalMode.value || streamState.value === 'paused') return
   disconnectStream(false)
   streamState.value = 'connecting'
   eventSource = new EventSource(streamURL(), { withCredentials: true })
+  const stream = eventSource
   eventSource.onopen = () => {
+    if (stream !== eventSource) return
     streamState.value = 'live'
   }
   eventSource.addEventListener('log', (event) => {
+    if (stream !== eventSource) return
     try {
       appendEntry(JSON.parse((event as MessageEvent).data) as RuntimeLogEntry)
     } catch {
@@ -208,6 +246,7 @@ const connectStream = () => {
     }
   })
   eventSource.onerror = () => {
+    if (stream !== eventSource) return
     if (streamState.value !== 'paused') streamState.value = 'reconnecting'
   }
 }
@@ -309,7 +348,7 @@ const copyVisible = async () => {
     if (!copied) throw new Error(t('runtimeLog.copyRejected', '浏览器拒绝复制'))
     ElMessage.success(t('runtimeLog.copied', '当前视图已复制'))
   } catch (error: any) {
-    // ElMessage.error(error?.message || t('runtimeLog.copyFailed', '复制失败，请检查浏览器剪贴板权限'))
+    ElMessage.error(error?.message || t('runtimeLog.copyFailed', '复制失败，请检查浏览器剪贴板权限'))
   }
 }
 
@@ -328,6 +367,7 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
+  querySequence++
   pageRequests.abort()
   disconnectStream()
   if (statsTimer) clearInterval(statsTimer)
@@ -339,18 +379,22 @@ onUnmounted(() => {
     <div class="page-heading">
       <div>
         <h2>{{ $t('runtimeLog.title') }}</h2>
-        <p>{{ $t('runtimeLog.fullDescription') }}</p>
+        <p>{{ $t(journalMode ? 'runtimeLog.journalDescription' : 'runtimeLog.fullDescription') }}</p>
       </div>
       <div class="heading-actions">
         <el-tag :type="streamType" effect="dark">{{ streamLabel }}</el-tag>
-        <el-button v-if="canReadRuntimeLog && !historicalMode" @click="toggleStream">
+        <el-button v-if="canReadRuntimeLog" @click="toggleJournal">{{ $t(journalMode ? 'runtimeLog.backToPanel' : 'runtimeLog.openJournal') }}</el-button>
+        <el-button v-if="canReadRuntimeLog && !journalMode && !historicalMode" @click="toggleStream">
           {{ streamState === 'paused' ? $t('runtimeLog.resumeLive') : $t('runtimeLog.pauseLive') }}
         </el-button>
         <el-button v-if="canReadRuntimeLog" type="primary" :loading="loading" @click="applyFilters">{{ $t('common.refresh') }}</el-button>
       </div>
     </div>
 
-    <div class="stats-grid">
+    <el-alert v-if="journalMode" type="warning" :closable="false" :title="$t('runtimeLog.journalHint')" show-icon />
+    <el-alert v-if="queryError" type="error" :closable="false" :title="queryError" :description="!journalMode ? $t('runtimeLog.journalFallback') : ''" show-icon />
+    <el-alert v-if="!journalMode && !statsAvailable" type="info" :closable="false" :title="$t('runtimeLog.statsUnavailable')" />
+    <div v-if="!journalMode && statsAvailable" class="stats-grid">
       <div class="stat-card">
         <span>{{ $t('runtimeLog.currentRetention') }}</span>
         <strong>{{ stats.total }}</strong>
@@ -374,7 +418,7 @@ onUnmounted(() => {
     </div>
 
     <div class="log-panel">
-      <div class="filters">
+      <div v-if="!journalMode" class="filters">
         <el-select v-model="level" clearable :placeholder="$t('runtimeLog.level')">
           <el-option label="DEBUG" value="debug" />
           <el-option label="INFO" value="info" />
