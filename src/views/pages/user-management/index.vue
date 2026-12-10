@@ -3,6 +3,7 @@ import CustomTable, { type ColumnItem } from '@/components/custom-table.vue'
 import SearchInput from '@/components/search-input.vue'
 import SectionTabs from '@/components/section-tabs.vue'
 import RoleMenuTreeNode from './components/role-menu-tree-node.vue'
+import { HttpRequestError } from '@/api'
 import {
   Api,
   type AccessMenuNode,
@@ -84,6 +85,8 @@ const userState = reactive({
     keyword: ''
   },
   total: 0,
+  grantedUsers: 0,
+  pendingPasswordUsers: 0,
   list: [] as AccessUser[],
   columns: computed<ColumnItem[]>(() => [
     { type: 'selection', width: 50, isShow: (canAssignUserRole.value || canDeleteUser.value) && hasBatchCandidates.value, selectable: (row: AccessUser) => !isCurrentLoginUser(row) },
@@ -210,8 +213,6 @@ watch(accessTabItems, (items) => {
   }
 }, { immediate: true })
 const roleTagList = computed(() => currentUser.value?.roles || [])
-const totalAssignedUsers = computed(() => userState.list.filter((item) => (item.roles || []).length > 0).length)
-const totalPendingUsers = computed(() => userState.list.filter((item) => item.mustChangePassword).length)
 const allRoleCodes = computed(() => roles.value.map((item) => item.key || item.code || '').filter(Boolean))
 const createRoleAllChecked = computed(
   () => allRoleCodes.value.length > 0 && createUserDialog.form.roleCodes.length === allRoleCodes.value.length
@@ -475,8 +476,7 @@ const passwordStatusLabel = (row: AccessUser) => {
 const loadBootstrap = async () => {
   loading.bootstrap = true
   try {
-    const [userRes, roleRes, menuRes] = await Promise.all([
-      Api.getCurrentUserAccess(),
+    const [roleRes, menuRes] = await Promise.all([
       canReadPermissions.value || canAssignUserRole.value
         ? Api.getAccessRoles()
         : Promise.resolve({ data: [] }),
@@ -484,7 +484,6 @@ const loadBootstrap = async () => {
         ? Api.getAccessMenus().catch(() => ({ data: [] }))
         : Promise.resolve({ data: [] })
     ])
-    currentUser.value = userRes.data
     roles.value = roleRes.data || []
     menus.value = Array.isArray(menuRes?.data) ? menuRes.data : []
     try {
@@ -510,6 +509,8 @@ const loadUsers = async () => {
   if (!canReadUsers.value) {
     userState.list = []
     userState.total = 0
+    userState.grantedUsers = 0
+    userState.pendingPasswordUsers = 0
     return
   }
   loading.users = true
@@ -518,6 +519,8 @@ const loadUsers = async () => {
     selectedUsers.value = []
     userState.list = response.data?.items || []
     userState.total = response.data?.total || 0
+    userState.grantedUsers = response.data?.grantedUsers ?? userState.list.filter((item) => item.roles?.length).length
+    userState.pendingPasswordUsers = response.data?.pendingPasswordUsers ?? userState.list.filter((item) => item.mustChangePassword).length
   } finally {
     loading.users = false
   }
@@ -612,22 +615,35 @@ const deleteRole = async (role: AccessRole) => {
     ElMessage.warning(t('userManagement.cannotDeleteBuiltinRole', 'Built-in roles cannot be deleted'))
     return
   }
-  await ElMessageBox.confirm(
-    t('userManagement.deleteRoleConfirm', 'Delete role "{name}"? This will remove the role from all users.', { name: role.name || key }),
-    t('userManagement.deleteRole', 'Delete role'),
-    {
+  const confirmDelete = (message: string) =>
+    ElMessageBox.confirm(message, t('userManagement.deleteRole', 'Delete role'), {
       type: 'warning',
       confirmButtonText: t('common.delete', 'Delete'),
       cancelButtonText: t('common.cancel', 'Cancel')
-    }
-  )
+    }).then(() => true, () => false)
+  if (!await confirmDelete(t('userManagement.deleteRoleConfirm', undefined, { name: role.name || key }))) return
   try {
     await Api.deleteAccessRole(key)
-    ElMessage.success(t('userManagement.deleteRoleSuccess', 'Role deleted'))
-    await loadBootstrap()
-  } catch (error: any) {
-    // ElMessage.error(error?.message || t('userManagement.deleteRoleFailed', 'Failed to delete role'))
+  } catch (error) {
+    if (!(error instanceof HttpRequestError) || error.stableCode !== 'ACCESS_ROLE_IN_USE') {
+      ElMessage.error(error instanceof Error ? error.message : t('userManagement.deleteRoleFailed', 'Failed to delete role'))
+      return
+    }
+    const conflict = (error.data as { data?: { userCount?: number; usernames?: string[] } })?.data
+    if (!conflict?.userCount) {
+      ElMessage.error(error.message)
+      return
+    }
+    const usernames = (conflict.usernames || []).join(', ')
+    if (!await confirmDelete(t('userManagement.forceDeleteRoleConfirm', undefined, { count: conflict.userCount, usernames }))) return
+    try {
+      await Api.deleteAccessRole(key, true)
+    } catch {
+      return
+    }
   }
+  ElMessage.success(t('userManagement.deleteRoleSuccess', 'Role deleted'))
+  await Promise.allSettled([loadBootstrap(), loadUsers()])
 }
 
 const searchUsers = () => {
@@ -821,16 +837,21 @@ const deleteUser = async (row: AccessUser) => {
 }
 
 onMounted(async () => {
+  loading.users = true
   try {
     const config = useConfigStore()
+    const { data: identity } = await Api.getCurrentUserAccess()
+    currentUser.value = identity
+    config.setCurrentUserAccess(identity)
     if (!config.isAdministrator()) {
       const { data } = await Api.getAccessMatrix()
       config.setAccessMatrix(data || {})
     }
-    await loadBootstrap()
-    await loadUsers()
+    await Promise.all([loadUsers(), loadBootstrap()])
   } catch (error: any) {
     // ElMessage.error(error?.message || t('userManagement.initFailed', 'Failed to initialize page'))
+  } finally {
+    loading.users = false
   }
 })
 </script>
@@ -863,7 +884,7 @@ onMounted(async () => {
             </div>
             <div class="metric-chip__content">
               <span>{{ $t('userManagement.userTotal') }}</span>
-              <strong>{{ userState.total }}</strong>
+              <strong>{{ loading.users ? '–' : userState.total }}</strong>
             </div>
           </div>
           <div class="metric-chip metric-chip--granted">
@@ -873,7 +894,7 @@ onMounted(async () => {
             </div>
             <div class="metric-chip__content">
               <span>{{ $t('userManagement.grantedUsers') }}</span>
-              <strong>{{ totalAssignedUsers }}</strong>
+              <strong>{{ loading.users ? '–' : userState.grantedUsers }}</strong>
             </div>
           </div>
           <div class="metric-chip metric-chip--pending">
@@ -883,7 +904,7 @@ onMounted(async () => {
             </div>
             <div class="metric-chip__content">
               <span>{{ $t('userManagement.pendingPasswordUsers') }}</span>
-              <strong>{{ totalPendingUsers }}</strong>
+              <strong>{{ loading.users ? '–' : userState.pendingPasswordUsers }}</strong>
             </div>
           </div>
           <div class="metric-chip metric-chip--roles">
@@ -893,7 +914,7 @@ onMounted(async () => {
             </div>
             <div class="metric-chip__content">
               <span>{{ $t('userManagement.roleRepository') }}</span>
-              <strong>{{ roleCount }}</strong>
+              <strong>{{ loading.users || loading.bootstrap ? '–' : roleCount }}</strong>
             </div>
           </div>
         </div>

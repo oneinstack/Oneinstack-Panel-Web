@@ -114,8 +114,8 @@ export const accessApi = {
     return http.put(`/access/roles/${encodeURIComponent(key)}`, obj);
   },
   /** 删除角色 */
-  deleteAccessRole: (key: string) => {
-    return http.delete(`/access/roles/${encodeURIComponent(key)}`);
+  deleteAccessRole: (key: string, force = false) => {
+    return http.delete(`/access/roles/${encodeURIComponent(key)}`, { confirm: true, force }, { silentError: !force });
   },
   /** 创建用户并分配角色 */
   createAccessUser: (obj: any) => {
