@@ -787,10 +787,10 @@ const conf = reactive({
       })
     },
     onClose: () => {
-      conf.form.data.value = {}
-      conf.form.instance?.resetFields()
-      conf.form.instance?.clearValidate()
+      if (conf.drawer.loading) return
       conf.drawer.show = false
+      conf.form.instance = null
+      conf.form.data.value = {}
     }
   },
   form: {
@@ -1300,16 +1300,17 @@ loadServiceStatuses()
       </custom-table>
     </div>
     <!--创建网站弹窗-->
-    <custom-drawer class="website-create-drawer" :visible="conf.drawer.show" :title="conf.drawer.title" :empty-text="$t('common.noData')" :loading="conf.drawer.loading"
-      size="820px" :confirm-text="$t('common.operationPreview.title')" :on-close="conf.drawer.onClose" :on-confirm="conf.drawer.onConfirm">
-      <el-form v-if="conf.drawer.show && conf.drawer.type === 'add'" label-width="auto">
+    <custom-drawer v-if="conf.drawer.show" class="website-create-drawer" :visible="conf.drawer.show" :title="conf.drawer.title" :loading="conf.drawer.loading"
+      size="820px" :confirm-text="$t('common.operationPreview.title')" :close-disabled="conf.drawer.loading"
+      :before-close="conf.drawer.onClose" :on-confirm="conf.drawer.onConfirm">
+      <el-form v-if="conf.drawer.type === 'add'" label-width="auto">
         <el-form-item :label="t('website.websiteType')">
           <el-select v-model="conf.form.data.value.type" :disabled="conf.drawer.loading" @change="conf.form.instance?.clearValidate()">
             <el-option v-for="item in conf.tabs.list" :key="item.value" :label="t(item.nameKey)" :value="item.value" />
           </el-select>
         </el-form-item>
       </el-form>
-      <custom-form v-if="conf.drawer.show" :data="conf.form.data" :on-init="(el) => (conf.form.instance = el)">
+      <custom-form :data="conf.form.data" :on-init="(el) => (conf.form.instance = el)">
         <template #send_url="{ row }">
           <el-input v-model="conf.form.data.value.send_url" :placeholder="row.placeholder">
             <template #prepend>
