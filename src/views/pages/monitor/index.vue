@@ -359,11 +359,13 @@ const trendOption = computed<EChartsOption>(() => ({
     }
   },
   legend: {
+    bottom: 0,
+    type: 'scroll',
     data: ['CPU', t('monitor.memory', 'Memory'), t('monitor.rootPartition', 'Root partition'), t('monitor.load1', '1-minute load')],
     textStyle: { color: chartTheme.value.textSecondary },
     inactiveColor: chartTheme.value.textMuted
   },
-  grid: { left: 48, right: 24, top: 48, bottom: 40 },
+  grid: { left: 48, right: 24, top: 48, bottom: 54 },
   xAxis: {
     type: 'category',
     boundaryGap: false,
@@ -800,6 +802,7 @@ const openEditRule = (rule: MonitorRule) => {
 }
 
 const saveRule = async () => {
+  if (savingRule.value) return
   if (editingRuleID.value !== null ? !canUpdateRule.value : !canCreateRule.value) return
   if (!ruleForm.name.trim()) {
     ElMessage.warning(t('monitor.messages.inputRuleName', 'Enter a rule name'))
@@ -1286,11 +1289,15 @@ onUnmounted(() => {
     </div>
 
     <custom-drawer
+      v-if="ruleDialogVisible"
       :visible="ruleDialogVisible"
       :title="editingRuleID ? $t('monitor.editRule') : $t('monitor.createRule')"
       size="720px"
       :confirm-text="$t('common.save')"
       :loading="savingRule"
+      :close-disabled="savingRule"
+      :close-on-click-modal="!savingRule"
+      :close-on-press-escape="!savingRule"
       destroy-on-close
       :on-close="() => { ruleDialogVisible = false }"
       :on-confirm="saveRule"
