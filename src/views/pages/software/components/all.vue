@@ -1131,11 +1131,16 @@ const openPHPWebsiteMigration = async () => {
   }
 }
 
-const handleNginxMigration = async (item: any) => {
-  if (!isScriptAdopted(item) || item.component !== 'nginx' || submitting.value || !canReadSoftware.value || !canUpdateSoftware.value) return
+const canMigrateWebServer = (item: any) =>
+  isScriptAdopted(item) && canReadSoftware.value && canUpdateSoftware.value &&
+  (item.component === 'nginx' || (item.component === 'tengine' && !!item.tengineMigrationVersion))
+
+const handleWebServerMigration = async (item: any) => {
+  if (!canMigrateWebServer(item) || submitting.value) return
+  const operation = item.component === 'tengine' ? 'software.tengine_migrate' : 'software.nginx_migrate'
   submitting.value = true
   try {
-    const { data: result } = await submitOperation('software.nginx_migrate', {})
+    const { data: result } = await submitOperation(operation, {})
     softwareTaskStore.acceptCreated(result, { key: item.key })
     if (canReadSoftwareTask.value) showTask(result.taskId)
   } catch (error) {
@@ -1521,13 +1526,13 @@ watch(
                     <button v-if="canMigratePHPWebsites" type="button" class="btn" :disabled="checkingPHPMigration" @click="openPHPWebsiteMigration">{{ t('software.phpMigrateWebsites') }}</button>
                   </template>
                   <button
-                    v-if="isScriptAdopted(item) && item.component === 'nginx' && canReadSoftware && canUpdateSoftware"
+                    v-if="canMigrateWebServer(item)"
                     type="button"
                     class="btn upgrade"
                     :disabled="submitting"
-                    @click="handleNginxMigration(item)"
+                    @click="handleWebServerMigration(item)"
                   >
-                    {{ t('software.nginxMigration') }}
+                    {{ item.component === 'tengine' ? t('software.tengineMigration') : t('software.nginxMigration') }}
                   </button>
                   <button
                     v-if="isScriptAdopted(item) && item.component === 'redis' && canUpdateSoftware"
@@ -1578,8 +1583,8 @@ watch(
       </template>
       <div v-else class="no-data">
         <img src="/static/images/empty.webp" alt="" />
-        <span>{{ t('software.noApps', 'No apps') }}</span>
-        <small>{{ t('software.emptySearchHint', 'Try another keyword or clear the current filters.') }}</small>
+        <strong>{{ t('software.noApps', 'No apps') }}</strong>
+        <small v-if="props.hasFilters">{{ t('software.emptySearchHint', 'Try another keyword or clear the current filters.') }}</small>
         <el-button v-if="props.hasFilters" @click="emit('clearFilters')">{{ t('software.clearFilters', 'Clear filters') }}</el-button>
         <el-button v-else @click="emit('refresh')">{{ t('common.refresh', 'Refresh') }}</el-button>
       </div>
@@ -2082,16 +2087,36 @@ watch(
   }
 }
 
-.no-data img { width: 96px; height: 96px; object-fit: contain; }
-.no-data small { max-width: 280px; text-align: center; }
 .no-data {
-  gap: 12px;
+  grid-column: 1 / -1;
   display: flex;
-  width: 100%;
-  flex-flow: column nowrap;
+  flex-direction: column;
   align-items: center;
-  justify-content: center;
+  gap: 8px;
+  padding: 8px 12px 16px;
+  text-align: center;
   color: var(--font-color-gray-light);
+
+  img {
+    width: 76px;
+    height: 52px;
+    object-fit: contain;
+  }
+
+  strong {
+    color: var(--text-primary);
+    font-size: 15px;
+    font-weight: 600;
+  }
+
+  small {
+    font-size: 13px;
+    line-height: 1.5;
+  }
+
+  .el-button {
+    margin-top: 4px;
+  }
 }
 
 .software-install-panel {

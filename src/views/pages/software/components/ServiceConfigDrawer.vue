@@ -114,6 +114,7 @@ const historyLoading = ref(false)
 const restoringId = ref('')
 const configuration = ref<ComponentConfiguration>()
 const preview = ref<OperationPreview>()
+const previewError = ref<{ message: string; field: string }>()
 const previewOrigin = ref<'update' | 'restore'>('update')
 const history = ref<ConfigurationHistoryEntry[]>([])
 const serviceLog = ref<ServiceLog>()
@@ -339,6 +340,7 @@ const load = async () => {
   loading.value = true
   configuration.value = undefined
   preview.value = undefined
+  previewError.value = undefined
   history.value = []
   const request = ++configurationRequest
   try {
@@ -373,6 +375,8 @@ const loadHistory = async () => {
 const buildPreview = async () => {
   if (!props.canWrite || loading.value || !configuration.value || previewing.value) return
   previewing.value = true
+  preview.value = undefined
+  previewError.value = undefined
   const request = configurationRequest
   try {
     const result = await createOperationPreview('software.configure', {
@@ -388,7 +392,12 @@ const buildPreview = async () => {
       ElMessage.info(t('software.config.noChanges', 'Configuration has no changes'))
     }
   } catch (error: any) {
-    // handleOperationError(error)
+    if (request !== configurationRequest || !props.modelValue) return
+    const data = error?.response?.data || error?.data
+    previewError.value = {
+      message: errorMessage(error),
+      field: String(data?.field || data?.error?.field || data?.errors?.[0]?.field || '').replace(/^values\./, '')
+    }
   } finally {
     previewing.value = false
   }
@@ -468,6 +477,7 @@ const handleOperationError = async (error: any) => {
   const status = Number(error?.response?.status || error?.status || error?.data?.status)
   if (status === 409) {
     preview.value = undefined
+    previewError.value = undefined
     await Promise.all([load(), loadHistory()])
     ElMessage.warning(t('software.config.previewExpired', 'Configuration changed or the preview expired. The latest configuration has been loaded; please preview again.'))
     return
@@ -481,6 +491,7 @@ watch(
     const request = ++configurationRequest
     if (!isVisible || previous?.[1] !== props.component) clearRevealedCredentials()
     preview.value = undefined
+    previewError.value = undefined
     configuration.value = undefined
     history.value = []
     historyLoading.value = false
@@ -501,7 +512,10 @@ watch(
 )
 
 watch(values, () => {
-  if (!hydrating) preview.value = undefined
+  if (!hydrating) {
+    preview.value = undefined
+    previewError.value = undefined
+  }
 }, { deep: true })
 
 watch(serviceLogSource, () => {
@@ -542,6 +556,7 @@ onBeforeUnmount(clearRevealedCredentials)
       </div>
     </div>
     <div v-else-if="configuration" class="configuration-content">
+      <el-alert v-if="previewError" type="error" :title="previewError.message" :closable="false" show-icon />
       <div class="configuration-notice">
         <span class="notice-icon"><el-icon><Lock /></el-icon></span>
         <div class="notice-copy">
@@ -589,15 +604,17 @@ onBeforeUnmount(clearRevealedCredentials)
         <el-form label-position="top" class="configuration-form">
           <template v-for="field in configuration.fields" :key="field.key">
             <div v-if="field.type === 'boolean'" class="boolean-field">
-              <el-checkbox :id="`config-${field.key}`" v-model="values[field.key]" :disabled="!canWrite || applying">
+              <el-checkbox :id="`config-${field.key}`" v-model="values[field.key]" :disabled="!canWrite || applying || previewing">
                 {{ field.label }}
               </el-checkbox>
               <p v-if="field.description">{{ field.description }}</p>
+              <p v-if="previewError?.field === field.key" class="field-validation-error">{{ previewError.message }}</p>
             </div>
             <el-form-item
               v-else
               class="configuration-field"
               :label="`${field.label}${field.unit ? `（${field.unit}）` : ''}`"
+              :error="previewError?.field === field.key ? previewError.message : undefined"
             >
               <el-input-number
                 v-if="field.type === 'integer'"
@@ -607,14 +624,14 @@ onBeforeUnmount(clearRevealedCredentials)
                 :max="field.max"
                 :step="1"
                 :placeholder="fieldPlaceholder(field)"
-                :disabled="!canWrite || applying"
+                :disabled="!canWrite || applying || previewing"
                 controls-position="right"
               />
               <el-select
                 v-else-if="field.type === 'select'"
                 :id="`config-${field.key}`"
                 v-model="values[field.key]"
-                :disabled="!canWrite || applying"
+                :disabled="!canWrite || applying || previewing"
                 style="width: 100%"
               >
                 <el-option
@@ -629,7 +646,7 @@ onBeforeUnmount(clearRevealedCredentials)
                 :id="`config-${field.key}`"
                 v-model="values[field.key]"
                 :placeholder="fieldPlaceholder(field)"
-                :disabled="!canWrite || applying"
+                :disabled="!canWrite || applying || previewing"
               />
               <p v-if="field.description" class="field-description">
                 {{ field.description }}
@@ -1189,6 +1206,10 @@ onBeforeUnmount(clearRevealedCredentials)
 
   &:last-child {
     border-bottom: 0;
+  }
+
+  .field-validation-error {
+    color: var(--el-color-danger);
   }
 
   :deep(.el-checkbox__label) {

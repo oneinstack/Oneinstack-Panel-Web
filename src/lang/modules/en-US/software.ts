@@ -52,6 +52,7 @@ export default {
     "php-fpm-min-spare": "Minimum spare workers",
     "php-fpm-max-spare": "Maximum spare workers"
   },
+  tengineMigration: 'Migrate and upgrade Tengine',
   nginxMigration: 'Migrate and upgrade',
   redisMigration: 'Migrate Redis',
   externalInstalled: 'External installation',

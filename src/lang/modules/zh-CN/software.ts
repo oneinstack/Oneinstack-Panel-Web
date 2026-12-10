@@ -52,6 +52,7 @@ export default {
     "php-fpm-min-spare": "最小空闲进程数",
     "php-fpm-max-spare": "最大空闲进程数"
   },
+  tengineMigration: '迁移并升级 Tengine',
   nginxMigration: '迁移并升级',
   redisMigration: '显式迁移',
   externalInstalled: '外部安装',
