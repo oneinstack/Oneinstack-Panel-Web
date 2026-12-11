@@ -143,6 +143,13 @@ const installForm = reactive<FormProps['data']>({
 })
 const installVersions = ref<string[]>([])
 const installRecommendedVersion = ref('')
+function installVersionLabel(version: string) {
+  const mysql = ['db', 'mysql'].includes(String(installForm.value.key))
+  const release = mysql && /^(8\.4|9\.7)\./.test(version) ? `${version} LTS` : version
+  return version === installRecommendedVersion.value
+    ? `${release} (${t('software.recommended', 'Recommended')})`
+    : release
+}
 const adviceEnabled = ref(false)
 const adviceBlocked = ref(false)
 const adviceValues = ref<Record<string, string>>({})
@@ -1634,7 +1641,7 @@ watch(
                 <el-option
                   v-for="version in installVersions"
                   :key="version"
-                  :label="version === installRecommendedVersion ? `${version} (${t('software.recommended', 'Recommended')})` : version"
+                  :label="installVersionLabel(version)"
                   :value="version"
                 />
               </el-select>
