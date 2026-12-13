@@ -20,6 +20,7 @@ const t = (key: string, fallback: string, params?: Record<string, any>) => {
 }
 let disposed = false
 let serverRequestSequence = 0
+let keyListRequestSequence = 0
 onUnmounted(() => { disposed = true; serverRequestSequence++ })
 const canReadDatabase = computed(() => hasDatabaseButtonAccess('redis.read'))
 const canCreateRemoteDatabase = computed(() => hasDatabaseButtonAccess('remote.create'))
@@ -76,15 +77,21 @@ const mutateKey = async (remove = false) => {
   } finally { if (sequence === keyRequestSequence) keyEditor.loading = false }
 }
 const keyColumns = computed(() => [...conf.list.columns, { prop: 'action', label: t('common.action', 'Action'), width: 150 }])
+const redisLoadError = (error: unknown) =>
+  error instanceof Error && error.message
+    ? error.message
+    : t('database.redisPanel.loadFailed', 'Could not load Redis data.')
 
 const conf = reactive({
   ...parentConf,
   server: {
     loading: true,
+    error: '',
     options: [] as { label: string; value: number }[],
     getOptions: async () => {
       if (!canReadDatabase.value || disposed) return
       conf.server.loading = true
+      conf.server.error = ''
       try {
         const { data } = await Api.getConnlist({ type: 'redis' })
         if (disposed) return
@@ -92,14 +99,13 @@ const conf = reactive({
           label: item.remark ? `${item.remark}(${item.addr})` : item.addr,
           value: item.id
         }))
-        if (conf.server.options.length) {
-          await conf.server.onChange(conf.server.options[0].value)
-        } else {
-          conf.list.params.id = 0
-          conf.dbList.params.id = 0
-          conf.dbList.data = []
-          conf.list.data = []
-        }
+        const selected = conf.server.options.find(item => item.value === conf.list.params.id)
+        await conf.server.onChange(selected?.value ?? conf.server.options[0]?.value ?? 0)
+      } catch (error) {
+        if (disposed) return
+        conf.server.options = []
+        await conf.server.onChange(0)
+        conf.server.error = redisLoadError(error)
       } finally {
         conf.server.loading = false
       }
@@ -107,15 +113,25 @@ const conf = reactive({
     onChange: async (value: number) => {
       if (disposed) return
       const sequence = ++serverRequestSequence
+      keyListRequestSequence++
       conf.list.params.id = value
       conf.dbList.params.id = value
-      await conf.dbList.getData()
-      if (disposed || sequence !== serverRequestSequence) return
-      const firstDatabase = conf.dbList.data[0]
-      if (firstDatabase) {
-        await handleTabClick(firstDatabase.name)
-      } else {
-        conf.list.data = []
+      conf.dbList.data = []
+      conf.list.data = []
+      conf.list.total = 0
+      conf.list.error = ''
+      conf.list.loading = Boolean(value)
+      if (!value) return
+      try {
+        const { data: result } = await Api.getDatabaseList({ ...conf.dbList.params })
+        if (disposed || sequence !== serverRequestSequence) return
+        conf.dbList.data = result.data
+        const firstDatabase = conf.dbList.data[0]
+        if (firstDatabase) await handleTabClick(firstDatabase.name)
+      } catch (error) {
+        if (!disposed && sequence === serverRequestSequence) conf.list.error = redisLoadError(error)
+      } finally {
+        if (sequence === serverRequestSequence && !conf.dbList.data.length) conf.list.loading = false
       }
     }
   },
@@ -126,22 +142,39 @@ const conf = reactive({
       id: 0,
       type: 'redis'
     },
+    data: [] as any[]
+  },
+  list: {
+    columns: computed(() => parentConf.list.columns),
+    params: { type: 'redis', page: 1, pageSize: 10, id: 0, r_db: 0 },
     data: [] as any[],
+    total: 0,
+    loading: false,
+    error: '',
     getData: async () => {
-      if (!canReadDatabase.value) return
-      const sequence = serverRequestSequence
-      const { data: res } = await Api.getDatabaseList({ ...conf.dbList.params })
-      if (disposed || sequence !== serverRequestSequence) return
-      conf.dbList.data = res.data
+      if (!canReadDatabase.value || disposed || !conf.dbList.data.length) return
+      const sequence = ++keyListRequestSequence
+      conf.list.loading = true
+      conf.list.error = ''
+      conf.list.data = []
+      try {
+        const { data: result } = await Api.getRedisList({ ...conf.list.params })
+        if (disposed || sequence !== keyListRequestSequence) return
+        conf.list.total = result.total
+        conf.list.data = result.keys
+      } catch (error) {
+        if (disposed || sequence !== keyListRequestSequence) return
+        conf.list.total = 0
+        conf.list.error = redisLoadError(error)
+      } finally {
+        if (!disposed && sequence === keyListRequestSequence) conf.list.loading = false
+      }
     }
   }
 })
 
 conf.tabs.activeIndex = 3
-conf.list.params = { type: 'redis', page: 1, pageSize: 10 }
-conf.list.data = []
-conf.list.total = 0
-conf.list.loading = false
+parentConf.list.params.type = 'redis'
 
 const redisDatabaseTabs = computed(() =>
   conf.dbList.data.map((item: any) => ({
@@ -160,8 +193,9 @@ const handleTabClick = async (key: string | number | undefined) => {
 }
 
 const showEnvironmentEmpty = computed(
-  () => !conf.server.loading && conf.server.options.length === 0
+  () => !conf.server.loading && !conf.server.error && !parentConf.environment.loading && conf.server.options.length === 0
 )
+const loadError = computed(() => conf.server.error || conf.list.error)
 const refreshAfterLocalRebuild = () => Promise.allSettled([parentConf.environment.getData(), conf.server.getOptions()])
 
 void Promise.allSettled([parentConf.environment.getData(), conf.server.getOptions()])
@@ -171,10 +205,10 @@ void Promise.allSettled([parentConf.environment.getData(), conf.server.getOption
   <div class="container">
     <div class="tool-bar">
       <el-space class="btn-group">
-        <el-button v-if="canWriteKeys" :disabled="!conf.list.params.id" type="primary" @click="openKey()">{{ t('database.redisKey.add', 'Add key') }}</el-button>
+        <el-button v-if="canWriteKeys" :disabled="conf.list.loading || !conf.dbList.data.length || !!loadError" type="primary" @click="openKey()">{{ t('database.redisKey.add', 'Add key') }}</el-button>
         <el-button v-if="canCreateRemoteDatabase" type="primary" @click="System.router.push('/database/remote?type=redis')">{{ t('database.remote.remoteDatabase', '远程数据库') }}</el-button>
       </el-space>
-      <div class="demo-form-inline flex" style="gap: 16px">
+      <div v-if="conf.server.loading || conf.server.options.length" class="demo-form-inline flex" style="gap: 16px">
         <span class="flex items-center" style="color: var(--el-color-primary); gap: 8px">
           <el-icon :size="18"><WarningFilled /></el-icon>
           {{ t('database.redisPanel.currentServerHint', '当前远程 Redis 服务器') }}
@@ -185,6 +219,7 @@ void Promise.allSettled([parentConf.environment.getData(), conf.server.getOption
           style="width: 200px"
           :no-data-text="t('common.noData', '暂无数据')"
           :loading="conf.server.loading"
+          :disabled="conf.server.loading || !conf.server.options.length"
           @change="conf.server.onChange"
         >
           <el-option v-for="item in conf.server.options" v-bind="item" />
@@ -203,7 +238,7 @@ void Promise.allSettled([parentConf.environment.getData(), conf.server.getOption
       <custom-table
         v-model:page="conf.list.params.page"
         v-model:page-size="conf.list.params.pageSize"
-        :loading="conf.list.loading"
+        :loading="conf.server.loading || conf.list.loading || (!conf.server.options.length && parentConf.environment.loading)"
         :data="conf.list.data"
         :auto-pagination="false"
         :total="conf.list.total"
@@ -221,7 +256,10 @@ void Promise.allSettled([parentConf.environment.getData(), conf.server.getOption
             :can-remote-create="canCreateRemoteDatabase"
             @repaired="refreshAfterLocalRebuild"
           />
-          <div v-else class="no-data">
+          <div v-else-if="loadError" class="no-data" role="status">
+            <el-alert :title="loadError" type="error" :closable="false" show-icon />
+          </div>
+          <div v-else-if="!conf.server.loading && !conf.list.loading && conf.list.params.id" class="no-data">
             <img src="/static/images/empty.webp" alt="" />
             <span>{{ t('database.redisPanel.emptyKeys', '暂无 Redis Key') }}</span>
           </div>

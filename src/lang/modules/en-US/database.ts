@@ -167,7 +167,8 @@ export default {
     currentServerHint: 'All current operations are associated with',
     selectServer: 'Select a server',
     databaseTabsLabel: 'Redis database selection',
-    emptyKeys: 'No keys in the current database'
+    emptyKeys: 'No keys in the current database',
+    loadFailed: 'Could not load Redis data.'
   },
   backup: {
     title: 'Backup and restore',

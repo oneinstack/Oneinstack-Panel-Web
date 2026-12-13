@@ -167,7 +167,8 @@ export default {
     currentServerHint: '当前所有操作都关联至',
     selectServer: '请选择一个服务器',
     databaseTabsLabel: 'Redis 数据库选择',
-    emptyKeys: '当前数据库暂无 Key'
+    emptyKeys: '当前数据库暂无 Key',
+    loadFailed: '无法读取 Redis 数据'
   },
   backup: {
     title: '备份与恢复',
