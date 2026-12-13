@@ -668,13 +668,42 @@ const isNormalizedInstallPath = (value: string) => {
 
 const isValidInstallAccount = (value: string) => /^[a-z_][a-z0-9_-]{0,31}$/.test(value)
 
+const installPasswordSymbols = '_ @ % + = : , . ! # ? -'
+const installPasswordCharacters = /^[A-Za-z0-9_@%+=:,.!#?-]+$/
+const installPasswordPolicies: Record<string, { min: number; optional?: boolean; mixed?: boolean; bytes?: boolean }> = {
+  mysqlpassword: { min: 12, optional: true },
+  redispassword: { min: 8, optional: true },
+  opensearchinitialadminpassword: { min: 12, mixed: true },
+  mongodbadminpassword: { min: 12, bytes: true }
+}
+
+const installPasswordAsciiHint = (min: number) =>
+  t('software.installPasswords.asciiRule', undefined, { min, symbols: installPasswordSymbols })
+
+const installPasswordHint = (field: any, operation: 'install' | 'upgrade') => {
+  if (!isPasswordInstallField(field)) return undefined
+  const token = installFieldToken(field)
+  const policy = installPasswordPolicies[token]
+  if (!policy) return field.placeholder
+  if (policy.bytes) return t('software.installPasswords.mongoRule')
+
+  const format = installPasswordAsciiHint(policy.min)
+  if (policy.mixed) return `${format} ${t('software.installPasswords.composition')}`
+  if (token === 'redispassword') return `${format} ${t('software.installPasswords.redisOptional')}`
+  if (token === 'mysqlpassword' && operation === 'install') {
+    return `${format} ${t('software.installPasswords.mysqlGenerated')}`
+  }
+  return format
+}
+
 const buildInstallFieldRules = (field: any) => {
   const label = installFieldLabel(field)
   const ruleText = String(field?.rule || '').trim()
+  const passwordPolicy = installPasswordPolicies[installFieldToken(field)]
   const hasRequiredValue = field.required !== undefined && field.required !== null && field.required !== ''
   const required = hasRequiredValue
     ? field.required === true || field.required === 'true'
-    : isPasswordInstallField(field)
+    : isPasswordInstallField(field) && !passwordPolicy?.optional
 
   const rules: any[] = []
   if (required) {
@@ -726,10 +755,24 @@ const buildInstallFieldRules = (field: any) => {
       : t('software.ipFormat', '{field}必须是合法 IPv4 或 IPv6 地址', { field: label }))
   }
 
-  if (isPasswordInstallField(field) && installFieldToken(field).includes('mysqlpassword')) {
-    addValidator((value) => /^[A-Za-z0-9_@%+=:,.!#?-]{12,128}$/.test(value)
-      ? ''
-      : t('software.mysqlPasswordFormat', '{field}必须为 12-128 位安全字符', { field: label }))
+  if (passwordPolicy) {
+    addValidator((value) => {
+      if (passwordPolicy.bytes) {
+        const length = new TextEncoder().encode(value).length
+        if (Array.from(value).length < passwordPolicy.min || length > 128 || /[\r\n\u0000]/.test(value)) {
+          return t('software.installPasswords.mongoRule')
+        }
+        return ''
+      }
+      if (value.length < passwordPolicy.min || value.length > 128 || !installPasswordCharacters.test(value)) {
+        return installPasswordAsciiHint(passwordPolicy.min)
+      }
+      if (passwordPolicy.mixed && !(/[A-Z]/.test(value) && /[a-z]/.test(value) && /[0-9]/.test(value) && /[_@%+=:,.!#?-]/.test(value))) {
+        return t('software.installPasswords.composition')
+      }
+      return ''
+    })
+    return rules
   }
   if (installFieldToken(field) === 'miniorootpassword') {
     addValidator((value) => /^[A-Za-z0-9._@+=:,%^*!\/-]{12,128}$/.test(value)
@@ -852,6 +895,7 @@ const openInstallForm = (
         type: installFieldType(field),
         prop: field.key,
         placeholder: installFieldPlaceholder(field),
+        hint: installPasswordHint(field, operation),
         rules: buildInstallFieldRules(field),
         change: () => {
           installError.value = ''
@@ -954,8 +998,9 @@ const handleInstall = async () => {
     drawer.show = false
     clearSecretFields()
   } catch (error) {
-    showInstallParameterError(error)
-    if (!isOperationCancelled(error)) installError.value = (error as any)?.message || t('common.failed', 'Operation failed')
+    if (!isOperationCancelled(error) && !showInstallParameterError(error)) {
+      installError.value = (error as any)?.message || t('common.failed', 'Operation failed')
+    }
   } finally {
     submitting.value = false
   }
@@ -968,8 +1013,9 @@ const showInstallParameterError = (error: unknown) => {
   if (!field) return
   const target = installForm.items.find((item) => normalizeInstallFieldToken(item.prop) === normalizeInstallFieldToken(field))
   if (!target) return
-  target.error = error.message
+  target.error = payload.error?.message || payload.message || error.message
   void focusInstallField(target.prop)
+  return true
 }
 
 const clearSecretFields = () => {
@@ -2170,6 +2216,11 @@ watch(
     min-width: 0;
     margin-left: 0 !important;
     line-height: normal;
+  }
+
+  :deep(.el-form-item__error) {
+    position: static;
+    overflow-wrap: anywhere;
   }
 
   :deep(.el-input__wrapper),

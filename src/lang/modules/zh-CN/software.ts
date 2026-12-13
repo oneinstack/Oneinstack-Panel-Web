@@ -137,7 +137,13 @@ export default {
   usernameFormat: '{field}只能包含小写字母、数字、下划线和连字符，长度为 1-32 位',
   ipFormat: '{field}必须是合法 IPv4 或 IPv6 地址',
   webdavPasswordFormat: '{field}必须为 12-72 位，且只能包含字母、数字或 ._@%+=!#?-',
-  mysqlPasswordFormat: '{field}必须为 12-128 位安全字符',
+  installPasswords: {
+    asciiRule: '{min}–128 位，仅允许英文字母、数字及 {symbols}。',
+    composition: '需同时包含大写字母、小写字母、数字和允许的符号。',
+    mysqlGenerated: '新建数据目录时可留空，由 Panel 生成 24 位密码。',
+    redisOptional: '使用默认用户时可留空，自定义用户需要设置密码。',
+    mongoRule: '至少 12 个字符，UTF-8 编码后最多 128 字节，不能包含换行、回车或 NUL 字符。'
+  },
   minioPasswordFormat: '{field}需为 12–128 位，仅可使用英文字母、数字和符号 ._{\'@\'}+=:,%^*!/-',
   servicePort: '服务端口：{port}',
   recommendedValue: '推荐值：{value}',

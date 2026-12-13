@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { FormInstance, FormRules, FormItemRule } from 'element-plus'
-import { computed, onMounted, reactive, useTemplateRef } from 'vue'
+import { computed, onMounted, reactive, useId, useTemplateRef } from 'vue'
 
 interface Options {
   label: string
@@ -13,6 +13,7 @@ export interface FormItem {
   type: 'input' | 'checkbox-group' | 'checkbox' | 'textarea' | 'file-select' | 'password' | 'select' | 'custom'
   prop: string
   placeholder?: string
+  hint?: string
   error?: string
   options?: Options[]
   asyncOptions?: () => Promise<Options[]>
@@ -35,6 +36,7 @@ const props = withDefaults(defineProps<Props>(), {
   })
 })
 
+const formId = useId()
 const conf = reactive({
   instance: useTemplateRef<FormInstance>('ruleFormRef'),
   rules: computed<FormRules>(() =>
@@ -89,9 +91,11 @@ onMounted(() => {
             :show-password="item.type === 'password'"
             :autocomplete="item.type === 'password' ? 'new-password' : undefined"
             :placeholder="item.placeholder"
+            :aria-describedby="item.hint ? `${formId}-hint-${index}` : undefined"
             clearable
             @input="item.change"
           />
+          <small v-if="item.hint" :id="`${formId}-hint-${index}`" class="custom-form-field-hint">{{ item.hint }}</small>
         </template>
         <template v-else-if="item.type === 'select'">
           <el-select v-model="data.value[item.prop]" @change="item.change">
@@ -139,6 +143,15 @@ onMounted(() => {
 </template>
 
 <style scoped lang="less">
+.custom-form-field-hint {
+  display: block;
+  margin-top: 6px;
+  color: var(--el-text-color-secondary);
+  font-size: 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
 .custom-form {
   padding: 4px 2px;
 

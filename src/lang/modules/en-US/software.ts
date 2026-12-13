@@ -137,7 +137,13 @@ export default {
   usernameFormat: '{field} may contain lowercase letters, digits, underscores, and hyphens only, with 1-32 characters',
   ipFormat: '{field} must be a valid IPv4 or IPv6 address',
   webdavPasswordFormat: '{field} must be 12-72 characters using only letters, digits, or ._@%+=!#?-',
-  mysqlPasswordFormat: '{field} must contain 12-128 safe characters',
+  installPasswords: {
+    asciiRule: '{min}–128 characters. Use only English letters, digits, and {symbols}.',
+    composition: 'Include an uppercase letter, a lowercase letter, a digit, and an allowed symbol.',
+    mysqlGenerated: 'Leave blank when creating a new data directory to let Panel generate a 24-character password.',
+    redisOptional: 'Leave blank for the default user. A custom user requires a password.',
+    mongoRule: 'Use at least 12 characters and at most 128 bytes in UTF-8. Avoid line breaks, carriage returns, and NUL characters.'
+  },
   minioPasswordFormat: '{field} must be 12–128 characters using only letters, digits, and these symbols: ._{\'@\'}+=:,%^*!/-',
   servicePort: 'Service port: {port}',
   recommendedValue: 'Recommended: {value}',
