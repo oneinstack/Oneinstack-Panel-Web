@@ -12,7 +12,11 @@ const props = defineProps<{
   form: Record<string, any>
   rules: FormRules
   images: ImageItem[]
+  imagesLoading: boolean
+  imagesError: boolean
   networks: NetworkItem[]
+  networksLoading: boolean
+  networksError: boolean
   volumes: VolumeItem[]
   imageReference: (row: ImageItem) => string
 }>()
@@ -80,7 +84,8 @@ defineExpose({
             :placeholder="t('container.create.selectImage')"
             filterable
             clearable
-            :disabled="!images.length"
+            :loading="imagesLoading"
+            :disabled="!imagesLoading && !images.length"
           >
             <el-option
               v-for="item in images"
@@ -90,12 +95,12 @@ defineExpose({
             />
           </el-select>
           <el-alert
-            v-if="!form.manualImage && !images.length"
+            v-if="!form.manualImage && !imagesLoading && !images.length"
             class="image-empty-alert"
             type="warning"
             :closable="false"
             show-icon
-            :title="t('container.create.noLocalImage')"
+            :title="t(imagesError ? 'container.create.localImagesLoadFailed' : 'container.create.noLocalImage')"
           />
         </div>
         <div class="field-help">{{ t('container.create.imageHelp') }}</div>
@@ -141,6 +146,7 @@ defineExpose({
               <el-select
                 v-model="form.networksText"
                 :placeholder="t('container.create.selectNetwork')"
+                :loading="networksLoading"
                 filterable
                 clearable
               >
@@ -167,6 +173,7 @@ defineExpose({
         <el-select
           v-model="form.networksText"
           :placeholder="t('container.create.selectNetwork')"
+          :loading="networksLoading"
           filterable
           clearable
         >
@@ -179,6 +186,12 @@ defineExpose({
         </el-select>
         <div class="field-help">{{ t('container.create.networkHelp') }}</div>
       </el-form-item>
+      <el-alert
+        v-if="networksError"
+        type="warning"
+        :closable="false"
+        :title="t('container.create.localNetworksLoadFailed')"
+      />
       <el-form-item v-if="form.portPublishMode === 'ports'" :label="t('container.create.fixedIp')">
         <div class="form-inline-grid">
           <el-input v-model.trim="form.ipv4" :placeholder="t('container.create.optionalIpv4')" />

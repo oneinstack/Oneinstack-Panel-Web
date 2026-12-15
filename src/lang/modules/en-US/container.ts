@@ -31,6 +31,8 @@ export default {
     nameHelp: 'Container names cannot contain spaces, slashes, or line breaks.', image: 'Image', manualInput: 'Enter manually',
     imagePlaceholder: 'Enter an image reference, for example nginx:1.27',
     noLocalImage: 'No local images are available. Enter an image manually or configure an available registry or mirror.',
+    localImagesLoadFailed: 'Could not load local images. Reopen the drawer to retry or enter an image reference.',
+    localNetworksLoadFailed: 'Could not load Docker networks. Reopen the drawer to retry.',
     imageHelp: 'Select an existing image or switch to manual input to enter an image reference.', networkMounts: 'Networks and mounts',
     portMapping: 'Port mapping', exposePorts: 'Expose ports', exposeAll: 'Expose all', host: 'Host', container: 'Container', protocol: 'Protocol',
     hostPortPlaceholder: 'Enter a host port, for example 80, 80-88, or ip:80', hostPortHelp: 'Supports 80, 80-88, ip:80, or ip:80-88',

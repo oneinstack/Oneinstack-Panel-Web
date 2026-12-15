@@ -88,11 +88,18 @@ const resourceTabDefinitions = [
 ];
 const runtime = ref<RuntimeInfo | null>(null);
 const runtimeLoading = ref(false);
-const listLoading = ref(false);
+const listRequests = reactive(new Map<ResourceTab, symbol>());
+const listLoading = computed(() => listRequests.has(activeTab.value));
 const actionLoading = ref("");
 const containers = ref<ContainerItem[]>([]);
 const images = ref<ImageItem[]>([]);
+const createImageOptions = ref<ImageItem[]>([]);
+const createImagesLoading = ref(false);
+const createImagesError = ref(false);
 const networks = ref<NetworkItem[]>([]);
+const createNetworkOptions = ref<NetworkItem[]>([]);
+const createNetworksLoading = ref(false);
+const createNetworksError = ref(false);
 const volumes = ref<VolumeItem[]>([]);
 const composeProjects = ref<ComposeProjectItem[]>([]);
 const registries = ref<RegistryItem[]>([]);
@@ -1046,50 +1053,54 @@ const loadRuntime = async () => {
   }
 };
 
-const loadContainerSummary = async () => {
-  const { data } = await Api.getContainers(listQuery("containers"));
-  containers.value = normalizeList<ContainerItem>(data);
-  updateListState("containers", data);
-  loadedTabs.containers = true;
-};
-
-const loadActiveTab = async (force = false) => {
-  if (!hasResourceTabAccess(activeTab.value)) return;
-  if (!force && loadedTabs[activeTab.value]) return;
-  listLoading.value = true;
+const loadResourceTab = async (tab: ResourceTab, force = false) => {
+  if (!hasResourceTabAccess(tab)) return;
+  if (!force && (loadedTabs[tab] || listRequests.has(tab))) return;
+  const request = Symbol();
+  listRequests.set(tab, request);
+  const isCurrent = () => listRequests.get(tab) === request;
   try {
-    if (activeTab.value === "containers") {
-      await loadContainerSummary();
+    if (tab === "containers") {
+      const { data } = await Api.getContainers(listQuery("containers"));
+      if (!isCurrent()) return;
+      containers.value = normalizeList<ContainerItem>(data);
+      updateListState("containers", data);
     }
-    if (activeTab.value === "images") {
+    if (tab === "images") {
       const { data } = await Api.getContainerImages(listQuery("images"));
+      if (!isCurrent()) return;
       images.value = normalizeList<ImageItem>(data);
       updateListState("images", data);
     }
-    if (activeTab.value === "networks") {
+    if (tab === "networks") {
       const { data } = await Api.getContainerNetworks(listQuery("networks"));
+      if (!isCurrent()) return;
       networks.value = normalizeList<NetworkItem>(data);
       updateListState("networks", data);
     }
-    if (activeTab.value === "volumes") {
+    if (tab === "volumes") {
       const { data } = await Api.getContainerVolumes(listQuery("volumes"));
+      if (!isCurrent()) return;
       volumes.value = normalizeList<VolumeItem>(data);
       updateListState("volumes", data);
     }
-    if (activeTab.value === "compose") {
+    if (tab === "compose") {
       const { data } = await Api.getContainerCompose();
+      if (!isCurrent()) return;
       composeProjects.value = normalizeList<Record<string, any>>(data);
     }
-    if (activeTab.value === "templates") {
+    if (tab === "templates") {
       const { data } = await Api.getContainerTemplates();
+      if (!isCurrent()) return;
       templates.value = normalizeList<TemplateItem>(data);
       templatesSupported.value = data?.supported !== false;
       templatesMessage.value = data?.message || "";
     }
-    if (activeTab.value === "registries") {
+    if (tab === "registries") {
       const { data } = await Api.getContainerRegistries(
         listQuery("registries"),
       );
+      if (!isCurrent()) return;
       registries.value = normalizeList<RegistryItem>(data);
       if (data?.capabilities) {
         runtime.value = {
@@ -1102,29 +1113,32 @@ const loadActiveTab = async (force = false) => {
       }
       updateListState("registries", data);
     }
-    if (activeTab.value === "config") {
+    if (tab === "config") {
       try {
         const { data } = await Api.getContainerConfig();
+        if (!isCurrent()) return;
         dockerConfig.value = data || null;
         configForm.raw = data?.raw || "{}";
       } catch {
+        if (!isCurrent()) return;
         dockerConfig.value = null;
         configForm.raw = "{}";
         return;
       }
     }
-    loadedTabs[activeTab.value] = true;
+    loadedTabs[tab] = true;
   } finally {
-    listLoading.value = false;
+    if (isCurrent()) listRequests.delete(tab);
   }
 };
 
+const loadActiveTab = (force = false) => loadResourceTab(activeTab.value, force);
+
 const refreshAll = async () => {
-  await loadRuntime();
   Object.keys(loadedTabs).forEach((key) => {
     loadedTabs[key as ResourceTab] = false;
   });
-  await loadActiveTab(true);
+  await Promise.all([loadRuntime(), loadActiveTab(true)]);
 };
 
 const ensureVolumesLoaded = async () => {
@@ -1138,25 +1152,46 @@ const ensureVolumesLoaded = async () => {
   }
 };
 
-const ensureImagesLoaded = async () => {
-  if (images.value.length || loadedTabs.images) return;
+const loadCreateImageOptions = async (request: number) => {
+  createImageOptions.value = [];
+  createImagesLoading.value = true;
+  createImagesError.value = false;
   try {
     const { data } = await Api.getContainerImages({ page: 1, pageSize: 100 });
-    images.value = normalizeList<ImageItem>(data);
-    loadedTabs.images = true;
-  } catch (error) {
-    console.warn("加载镜像列表失败", error);
+    if (request === dialogOpenRequest) {
+      createImageOptions.value = normalizeList<ImageItem>(data);
+    }
+  } catch {
+    if (request === dialogOpenRequest) createImagesError.value = true;
+  } finally {
+    if (request === dialogOpenRequest) createImagesLoading.value = false;
   }
 };
 
-const ensureNetworksLoaded = async () => {
-  if (networks.value.length || loadedTabs.networks) return;
+const fetchNetworkOptions = async () => {
+  const options: NetworkItem[] = [];
+  const pageSize = 100;
+  for (let page = 1; ; page++) {
+    const { data } = await Api.getContainerNetworks({ page, pageSize });
+    const items = normalizeList<NetworkItem>(data);
+    options.push(...items);
+    if (items.length < pageSize || options.length >= (data?.total ?? options.length)) {
+      return options;
+    }
+  }
+};
+
+const loadCreateNetworkOptions = async (request: number) => {
+  createNetworkOptions.value = [];
+  createNetworksLoading.value = true;
+  createNetworksError.value = false;
   try {
-    const { data } = await Api.getContainerNetworks({ page: 1, pageSize: 100 });
-    networks.value = normalizeList<NetworkItem>(data);
-    loadedTabs.networks = true;
-  } catch (error) {
-    console.warn("加载网络列表失败", error);
+    const options = await fetchNetworkOptions();
+    if (request === dialogOpenRequest) createNetworkOptions.value = options;
+  } catch {
+    if (request === dialogOpenRequest) createNetworksError.value = true;
+  } finally {
+    if (request === dialogOpenRequest) createNetworksLoading.value = false;
   }
 };
 
@@ -1272,8 +1307,8 @@ const openDialog = async (type: DialogType, target?: any) => {
   }
   dialogVisible.value = true;
   if (type === "container") {
-    void ensureImagesLoaded();
-    void ensureNetworksLoaded();
+    void loadCreateImageOptions(request);
+    void loadCreateNetworkOptions(request);
     void ensureVolumesLoaded();
   }
   if (type === "image-push") void ensureRegistriesLoaded(true);
@@ -3286,7 +3321,7 @@ const handleVolumeSelectionChange = (rows: VolumeItem[]) => {
 };
 
 const pickReconnectTargetNetwork = async (row: ContainerItem) => {
-  await ensureNetworksLoaded();
+  const options = await fetchNetworkOptions();
   const { data } = await Api.getContainerDetail(row.ID).catch(() => ({ data: null }));
   const expectedNetwork =
     String(
@@ -3298,7 +3333,7 @@ const pickReconnectTargetNetwork = async (row: ContainerItem) => {
   const defaultNetwork =
     isCustomDockerNetworkMode(expectedNetwork)
       ? expectedNetwork
-      : connectedNetworks[0] || networks.value[0]?.Name || "";
+      : connectedNetworks[0] || options[0]?.Name || "";
   const selected = ref(defaultNetwork);
   const NetworkPicker = defineComponent({
     setup() {
@@ -3322,7 +3357,7 @@ const pickReconnectTargetNetwork = async (row: ContainerItem) => {
                   filterable: true,
                 },
                 () =>
-                  networks.value.map((network) =>
+                  options.map((network) =>
                     h(ElOption, {
                       key: network.ID || network.Name,
                       label: network.Name,
@@ -3654,16 +3689,15 @@ const refreshTaskAffectedLists = async () => {
   loadedTabs.images = false;
   loadedTabs.compose = false;
   loadedTabs.networks = false;
-  const tasks: Promise<unknown>[] = [loadContainerSummary()];
+  const tasks: Promise<unknown>[] = [loadResourceTab("containers", true)];
   if (
-    activeTab.value === "containers" ||
     activeTab.value === "images" ||
     activeTab.value === "compose" ||
     activeTab.value === "networks"
   ) {
     tasks.push(loadActiveTab(true));
   }
-  await Promise.all(tasks);
+  await Promise.allSettled(tasks);
 };
 
 watch(
@@ -3674,9 +3708,11 @@ watch(
 );
 
 onMounted(async () => {
-  await loadRuntime();
-  await loadActiveTab();
-  void containerTaskStore.loadActive();
+  await Promise.allSettled([
+    loadRuntime(),
+    loadActiveTab(),
+    containerTaskStore.loadActive(),
+  ]);
 });
 
 onBeforeUnmount(() => {
@@ -4843,8 +4879,12 @@ onBeforeUnmount(() => {
       :saving="saving"
       :form="form"
       :rules="rules"
-      :images="images"
-      :networks="networks"
+      :images="createImageOptions"
+      :images-loading="createImagesLoading"
+      :images-error="createImagesError"
+      :networks="createNetworkOptions"
+      :networks-loading="createNetworksLoading"
+      :networks-error="createNetworksError"
       :volumes="volumes"
       :image-reference="imageReference"
       @confirm="submitDialog"

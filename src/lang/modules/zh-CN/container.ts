@@ -31,6 +31,8 @@ export default {
     nameHelp: '容器名称，不能包含空格、斜杠和换行。', image: '镜像', manualInput: '手动输入',
     imagePlaceholder: '请输入镜像引用，例如 nginx:1.27',
     noLocalImage: '当前无本地镜像，请手动输入镜像或先配置可用 Registry/镜像加速器',
+    localImagesLoadFailed: '无法加载本地镜像。请重新打开抽屉重试，或手动输入镜像引用。',
+    localNetworksLoadFailed: '无法加载 Docker 网络，请重新打开抽屉重试。',
     imageHelp: '可直接选择现有镜像，也可切换为手动输入镜像引用。', networkMounts: '网络与挂载',
     portMapping: '端口映射', exposePorts: '暴露端口', exposeAll: '暴露所有', host: '服务器', container: '容器', protocol: '协议',
     hostPortPlaceholder: '请输入服务器端口，例如 80、80-88 或 ip:80', hostPortHelp: '支持 80、80-88、ip:80 或 ip:80-88',
