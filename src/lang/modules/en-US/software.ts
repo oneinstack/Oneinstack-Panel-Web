@@ -53,6 +53,8 @@ export default {
     "php-fpm-max-spare": "Maximum spare workers"
   },
   tengineMigration: 'Migrate and upgrade Tengine',
+  switchWebEngine: 'Switch Web engine',
+  switchWebEngineTo: 'Switch to {engine}',
   nginxMigration: 'Migrate and upgrade',
   redisMigration: 'Migrate Redis',
   externalInstalled: 'External installation',
@@ -103,6 +105,8 @@ export default {
   installFailed: 'Install failed',
   installResidueUnverified: 'Host resources need ownership verification',
   runtimeVersion: 'Runtime version {version}',
+  detectedWebVersion: 'Detected runtime: {version}',
+  recordedWebVersion: 'Installation record: {version}',
   configure: 'Configure',
   reload: 'Reload',
   notInstalled: 'Not installed',

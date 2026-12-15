@@ -53,6 +53,8 @@ export default {
     "php-fpm-max-spare": "最大空闲进程数"
   },
   tengineMigration: '迁移并升级 Tengine',
+  switchWebEngine: '切换 Web 引擎',
+  switchWebEngineTo: '切换到 {engine}',
   nginxMigration: '迁移并升级',
   redisMigration: '显式迁移',
   externalInstalled: '外部安装',
@@ -103,6 +105,8 @@ export default {
   installFailed: '安装失败',
   installResidueUnverified: '目标机资源归属待核实',
   runtimeVersion: '运行版本 {version}',
+  detectedWebVersion: '实际探测：{version}',
+  recordedWebVersion: '历史安装记录：{version}',
   configure: '配置',
   reload: '平滑重载',
   notInstalled: '未安装',

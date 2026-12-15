@@ -40,7 +40,7 @@ export const softwareApi = {
   },
   /** 创建系统变更操作预览票据 */
   previewOperation: (obj: { operation: string; payload: unknown }) => {
-    if (obj.operation === "software.install") {
+    if (obj.operation === "software.install" || obj.operation === "software.web_switch") {
       return http.post("/operations/preview", obj, { timeout: 180000 });
     }
     return http.post("/operations/preview", obj);

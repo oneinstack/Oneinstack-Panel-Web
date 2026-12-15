@@ -197,14 +197,12 @@ const createOperationCancelledError = () => {
   return error
 }
 
-// Server execution errors carry code/message/field. Show all three; a bare
-// "400" is what made failed creates look like dead buttons.
-const describeExecutionError = (error: unknown) => {
+export const describeOperationError = (error: unknown) => {
   const data: any = (error as any)?.data
   const envelope: any = data?.error ?? data ?? {}
-  const code = envelope.code ?? (error as any)?.status
+  const code = envelope.stableCode ?? envelope.code ?? (error as any)?.status
   const field = envelope.field
-  const message = envelope.message || (error as Error)?.message || t('common.operationPreview.executeFailed', 'The operation did not complete.')
+  const message = envelope.detail || envelope.message || (error as Error)?.message || t('common.operationPreview.executeFailed', 'The operation did not complete.')
   const suffix = [field, code ? `code ${code}` : ''].filter(Boolean).join(', ')
   return suffix ? `${message} (${suffix})` : message
 }
@@ -224,7 +222,7 @@ const confirmOperationPreview = async (preview: OperationPreview, forceConfirm =
         cancelButtonText: t('common.cancel', 'Cancel'),
         showConfirmButton: !hasFailedPrecheck(preview),
         closeOnClickModal: false,
-        closeOnPressEscape: false,
+        closeOnPressEscape: true,
         customClass: 'operation-preview-message-box'
       }
     )
@@ -252,11 +250,12 @@ export const executeOperationPreview = async (
     return await Api.executeOperation(preview.previewId)
   } catch (error) {
     if (isOperationCancelled(error)) throw error
+    if (options.isCurrent && !options.isCurrent()) throw createOperationCancelledError()
     // Keep the confirmation result visible instead of letting the preview box
     // vanish with a silent 400. The server consumes the preview on execute, so
     // a retry rebuilds the preview from the original payload first.
     const retryable = preview.payload !== undefined
-    const message = describeExecutionError(error)
+    const message = describeOperationError(error)
     let retry = false
     try {
       await ElMessageBox.confirm(
@@ -277,10 +276,11 @@ export const executeOperationPreview = async (
       retry = false
     }
     if (!retry) throw error
+    if (options.isCurrent && !options.isCurrent()) throw createOperationCancelledError()
     const payload = preview.payload
     const next = await createOperationPreview(preview.operation, payload)
     next.payload = payload
-    return executeOperationPreview(next, { ...options, confirmPreview: false })
+    return executeOperationPreview(next, { ...options, confirmPreview: true, forceConfirm: true })
   }
 }
 

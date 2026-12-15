@@ -13,7 +13,7 @@ import InstallTaskDrawer from './InstallTaskDrawer.vue'
 import InstallResourceAdvice from './InstallResourceAdvice.vue'
 import ServiceConfigDrawer from './ServiceConfigDrawer.vue'
 import PanelPasswordPrompt from './PanelPasswordPrompt.vue'
-import { isOperationCancelled, submitOperation } from '@/utils/operationPreview'
+import { describeOperationError, isOperationCancelled, submitOperation } from '@/utils/operationPreview'
 import i18n from '@/lang'
 import { hasSoftwareButtonAccess } from '../access'
 import System from '@/utils/System'
@@ -38,6 +38,7 @@ interface ComponentServiceStatus {
   installed: boolean
   recordedVersion?: string
   runtimeVersion?: string
+  runtimeComponent?: string
   binaryPath?: string
   runtimeOwnership?: string
   managedRecordMismatch?: boolean
@@ -293,6 +294,19 @@ const taskStatusLabel = (task?: SoftwareTask) => {
 }
 
 const serviceStatus = (item: any) => serviceStatuses.value[item.key]
+const webVersions = (item: any) => {
+  if (item.key !== 'webserver' && item.component !== 'nginx' && item.component !== 'tengine' && item.key !== 'tengine') return undefined
+  const status = serviceStatus(item)
+  const recorded = status?.recordedVersion || item.install_version
+  const runtime = status?.runtimeVersion
+  if (!recorded && !runtime) return undefined
+  const names: Record<string, string> = { nginx: 'Nginx', tengine: 'Tengine', openresty: 'OpenResty' }
+  const engine = status?.runtimeComponent || status?.component || item.component
+  return {
+    runtime: runtime ? [names[engine], runtime].filter(Boolean).join(' ') : '',
+    recorded: recorded && (recorded !== runtime || status?.managedRecordMismatch) ? recorded : ''
+  }
+}
 const isExternalService = (item: any) => serviceStatus(item)?.packageSource === 'external'
 const isInstalled = (item: any) =>
   item.installed === true || serviceStatus(item)?.installed === true
@@ -999,7 +1013,7 @@ const handleInstall = async () => {
     clearSecretFields()
   } catch (error) {
     if (!isOperationCancelled(error) && !showInstallParameterError(error)) {
-      installError.value = (error as any)?.message || t('common.failed', 'Operation failed')
+      installError.value = describeOperationError(error)
     }
   } finally {
     submitting.value = false
@@ -1108,6 +1122,7 @@ const supportsArchiveRetention = (item: any) => {
 const uninstallOptions = reactive({
   show: false,
   item: null as any,
+  error: '',
   dataPolicy: 'preserve' as 'preserve' | 'delete',
   archiveRetentionDays: 30 as 30 | 0
 })
@@ -1116,6 +1131,7 @@ const executeUninstall = async (item: any, dataPolicy: 'preserve' | 'delete', ar
   if (submitting.value || !canReadSoftware.value || !canUninstallSoftware.value) return
   const version = item.install_version || item.versions?.[0] || ''
   submitting.value = true
+  uninstallOptions.error = ''
   try {
     const request = {
       name: item.key,
@@ -1133,8 +1149,9 @@ const executeUninstall = async (item: any, dataPolicy: 'preserve' | 'delete', ar
       taskDrawer.show = true
     }
     ElMessage.success(t('software.uninstallTaskCreated', 'Uninstall task created and can continue in the background'))
+    uninstallOptions.show = false
   } catch (error) {
-    if (!isOperationCancelled(error)) throw error
+    if (!isOperationCancelled(error)) uninstallOptions.error = describeOperationError(error)
   } finally {
     submitting.value = false
   }
@@ -1142,8 +1159,9 @@ const executeUninstall = async (item: any, dataPolicy: 'preserve' | 'delete', ar
 
 const handleUninstall = async (item: any) => {
   if (submitting.value || !canReadSoftware.value || !canUninstallSoftware.value) return
-  if (isScriptAdopted(item)) return executeUninstall(item, 'preserve', 0)
   uninstallOptions.item = item
+  uninstallOptions.error = ''
+  if (isScriptAdopted(item)) return executeUninstall(item, 'preserve', 0)
   uninstallOptions.dataPolicy = 'preserve'
   uninstallOptions.archiveRetentionDays = 30
   uninstallOptions.show = true
@@ -1153,8 +1171,6 @@ const previewUninstall = async () => {
   const item = uninstallOptions.item
   if (!item || submitting.value) return
   const { dataPolicy, archiveRetentionDays } = uninstallOptions
-  uninstallOptions.show = false
-  await nextTick()
   await executeUninstall(item, dataPolicy, supportsArchiveRetention(item) ? archiveRetentionDays : 0)
 }
 
@@ -1195,6 +1211,29 @@ const handleWebServerMigration = async (item: any) => {
   try {
     const { data: result } = await submitOperation(operation, {})
     softwareTaskStore.acceptCreated(result, { key: item.key })
+    if (canReadSoftwareTask.value) showTask(result.taskId)
+  } catch (error) {
+    if (!isOperationCancelled(error)) throw error
+  } finally {
+    submitting.value = false
+  }
+}
+
+const webSwitchTarget = (item: any) => {
+  if (!canReadSoftware.value || !canUpdateSoftware.value || !hasWebsiteButtonAccess('settings') ||
+      serviceStatus(item)?.state !== 'running') return ''
+  if (item.component === 'nginx') return 'tengine'
+  if (item.component === 'tengine') return 'nginx'
+  return ''
+}
+
+const handleWebServerSwitch = async (item: any) => {
+  const target = webSwitchTarget(item)
+  if (!target || submitting.value) return
+  submitting.value = true
+  try {
+    const { data: result } = await submitOperation('software.web_switch', { target })
+    softwareTaskStore.acceptCreated(result, { key: target === 'nginx' ? 'webserver' : target })
     if (canReadSoftwareTask.value) showTask(result.taskId)
   } catch (error) {
     if (!isOperationCancelled(error)) throw error
@@ -1363,6 +1402,7 @@ watch(
       :append-to-body="true"
     >
       <el-form label-position="top">
+        <el-alert v-if="uninstallOptions.error" :title="uninstallOptions.error" type="error" :closable="false" show-icon role="alert" />
         <el-form-item :label="t('software.uninstallDataPolicyTitle')">
           <el-radio-group v-model="uninstallOptions.dataPolicy">
             <el-radio value="preserve">{{ t('software.preserveDataAndUninstall') }}</el-radio>
@@ -1384,6 +1424,24 @@ watch(
       <template v-if="list.length">
         <div v-for="item in list" :key="item.key" class="item">
           <div class="item-inner">
+            <el-alert
+              v-if="!drawer.show && installForm.value.key === item.key && installError"
+              class="software-card-error"
+              :title="installError"
+              type="error"
+              :closable="false"
+              show-icon
+              role="alert"
+            />
+            <el-alert
+              v-if="uninstallOptions.item?.key === item.key && isScriptAdopted(item) && uninstallOptions.error"
+              class="software-card-error"
+              :title="uninstallOptions.error"
+              type="error"
+              :closable="false"
+              show-icon
+              role="alert"
+            />
             <div class="sundry">
               <div class="icon">
                 <img v-if="item.icon" :src="item.icon" alt="" />
@@ -1488,9 +1546,19 @@ watch(
                 </el-button>
               </div>
               <div
-                v-if="canManageService(item, serviceStatus(item)) || canShowConfigureButton(item, serviceStatus(item))"
+                v-if="canManageService(item, serviceStatus(item)) || canShowConfigureButton(item, serviceStatus(item)) || webSwitchTarget(item)"
                 class="service-actions"
               >
+                <el-button
+                  v-if="webSwitchTarget(item)"
+                  size="small"
+                  type="primary"
+                  plain
+                  :disabled="submitting || !!activeTask(item) || serviceStatus(item)?.busy"
+                  @click="handleWebServerSwitch(item)"
+                >
+                  {{ t('software.switchWebEngineTo', 'Switch Web engine', { engine: webSwitchTarget(item) === 'nginx' ? 'Nginx' : 'Tengine' }) }}
+                </el-button>
                 <el-button
                   v-if="canShowConfigureButton(item, serviceStatus(item))"
                   size="small"
@@ -1544,13 +1612,19 @@ watch(
 
             <div class="below">
               <div class="version-info">
-                <template v-if="item.hostInstallation?.source === 'external' || isExternalService(item)">
+                <template v-if="webVersions(item)">
+                  {{ webVersions(item)?.runtime ? t('software.detectedWebVersion', undefined, { version: webVersions(item)?.runtime }) : t('software.externalVersionUnknown') }}
+                  <span v-if="webVersions(item)?.recorded"> · {{ t('software.recordedWebVersion', undefined, { version: webVersions(item)?.recorded }) }}</span>
+                </template>
+                <template v-else-if="item.hostInstallation?.source === 'external' || isExternalService(item)">
                   {{ serviceStatus(item)?.runtimeVersion || item.runtimeVersion || t('software.externalVersionUnknown', '运行版本未确认') }}
                 </template>
                 <template v-else-if="hasUnverifiedInstallResidue(item)">{{ t('software.installResidueUnverified', 'Host resources need ownership verification') }}</template>
                 <template v-else-if="!isInstalled(item)">{{ t('software.notInstalled', 'Not installed') }}</template>
                 <template v-else>
                   {{ t('software.installedVersion', 'Installed version: {version}', { version: serviceStatus(item) ? (serviceStatus(item)?.runtimeVersion || t('software.externalVersionUnknown', '运行版本未确认')) : (item.runtimeVersion || item.install_version || t('software.externalVersionUnknown', '运行版本未确认')) }) }}
+                </template>
+                <template v-if="item.hostInstallation?.source !== 'external' && !isExternalService(item) && !hasUnverifiedInstallResidue(item) && isInstalled(item)">
                   <span v-if="item.port !== undefined && item.port !== null && item.port !== ''">
                     · {{ t('software.servicePort', 'Service port: {port}', { port: item.port }) }}
                   </span>
@@ -1920,6 +1994,11 @@ watch(
   padding: 22px;
   box-sizing: border-box;
   flex-direction: column;
+}
+
+.software-card-error {
+  flex: none;
+  margin-bottom: 12px;
 }
 
 .sundry {

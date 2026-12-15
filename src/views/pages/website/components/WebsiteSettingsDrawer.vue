@@ -6,7 +6,7 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { FolderOpened, Lock, Refresh, SwitchButton } from '@element-plus/icons-vue'
 import CustomDrawer from '@/components/custom-drawer.vue'
 import WebsiteCertificateDrawer from './WebsiteCertificateDrawer.vue'
-import { isOperationCancelled, submitOperation } from '@/utils/operationPreview'
+import { describeOperationError, isOperationCancelled, submitOperation } from '@/utils/operationPreview'
 import i18n from '@/lang'
 import { getWebsiteEngineLabel, getWebsiteEngineTagStyle } from '@/utils/websiteEngine'
 
@@ -44,6 +44,7 @@ const phpRuntimes = ref<Array<{ version: string; backend: string; ready: boolean
 const domainLines = ref('')
 const expiresAt = ref<Date | string | undefined>()
 const statusLoading = ref(false)
+const settingsError = ref('')
 const settingsTask = reactive({ id: '', status: '', message: '', success: '' })
 let settingsTaskTimer: ReturnType<typeof setTimeout> | undefined
 let viewGeneration = 0
@@ -200,6 +201,7 @@ watch([() => props.modelValue, () => props.website?.id], ([value]) => {
   state.settings = { bindings: [], redirects: [], proxy_rules: [] }
   state.loading = false
   state.saving = false
+  settingsError.value = ''
   statusLoading.value = false
   Object.assign(state.config, { loading: false, saving: false, loaded: false, content: '', revision: '', path: '', error: '' })
   Object.assign(state.logs, { loading: false, content: '', path: '', truncated: false, returnedLines: 0, size: 0 })
@@ -217,6 +219,7 @@ watch([() => props.modelValue, () => props.website?.id], ([value]) => {
 
 const selectMenu = (key: string) => {
   activeMenu.value = key
+  settingsError.value = ''
   if (key === 'config' && !state.config.loaded) void loadConfig()
   if (key === 'logs') void loadLog()
 }
@@ -226,6 +229,7 @@ const saveSettings = async (success = i18n.t('website.notifications.settingsPubl
   const generation = viewGeneration
   if (!viewIsCurrent(generation, websiteId)) return
   state.saving = true
+  settingsError.value = ''
   try {
     const response = await submitOperation('website.settings.update', {
       websiteId,
@@ -238,9 +242,10 @@ const saveSettings = async (success = i18n.t('website.notifications.settingsPubl
     Object.assign(settingsTask, { id: taskId, status: 'queued', message: '', success })
     ElMessage.success(t('website.notifications.settingsTaskCreated', { id: taskId }))
     void pollSettingsTask()
-  } catch (error: any) {
-    if (isOperationCancelled(error)) return
-    // ElMessage.error(error?.message || i18n.t('common.operationFailed'))
+  } catch (error: unknown) {
+    if (viewIsCurrent(generation, websiteId) && !isOperationCancelled(error)) {
+      settingsError.value = describeOperationError(error)
+    }
   } finally { if (viewIsCurrent(generation, websiteId)) state.saving = false }
 }
 const saveWebsiteProfile = async (domainOnly = false) => {
@@ -251,6 +256,7 @@ const saveWebsiteProfile = async (domainOnly = false) => {
   const domains = domainLines.value.split(/[,\n\r]+/).map((item) => item.trim()).filter(Boolean)
   if (!domains.length) { ElMessage.warning(i18n.t('website.notifications.domainRequired')); return }
   state.saving = true
+  settingsError.value = ''
   try {
     const response = await submitOperation('website.update', buildWebsiteProfilePayload({
       domain: domains.join(',')
@@ -261,9 +267,10 @@ const saveWebsiteProfile = async (domainOnly = false) => {
     Object.assign(settingsTask, { id: taskId, status: 'queued', message: '', success: i18n.t(domainOnly ? 'website.notifications.domainUpdated' : 'website.notifications.profileUpdated') })
     ElMessage.success(t('website.notifications.settingsTaskCreated', { id: taskId }))
     void pollSettingsTask()
-  } catch (error: any) {
-    if (isOperationCancelled(error)) return
-    // ElMessage.error(error?.message || i18n.t('common.operationFailed'))
+  } catch (error: unknown) {
+    if (viewIsCurrent(generation, websiteId) && !isOperationCancelled(error)) {
+      settingsError.value = describeOperationError(error)
+    }
   } finally { if (viewIsCurrent(generation, websiteId)) state.saving = false }
 }
 const toggleStatus = async (enabled: boolean) => {
@@ -416,6 +423,15 @@ const openCertificate = () => {
         </div>
       </header>
       <el-alert
+        v-if="settingsError"
+        class="settings-task-alert"
+        :title="settingsError"
+        type="error"
+        :closable="false"
+        show-icon
+        role="alert"
+      />
+      <el-alert
         v-if="settingsTask.id"
         class="settings-task-alert"
         :type="settingsTask.status === 'failed' || settingsTask.status === 'canceled' || settingsTask.status === 'interrupted' || settingsTask.status === 'unknown' ? 'error' : settingsTask.status === 'succeeded' ? 'success' : 'info'"
@@ -490,7 +506,7 @@ const openCertificate = () => {
 
           <section v-else-if="activeMenu === 'ssl'" class="setting-panel">
             <div class="panel-heading"><div><h3>{{ t('website.settingsDrawer.menus.ssl') }}</h3><p>{{ t('website.settingsDrawer.sslDescription') }}</p></div></div>
-            <div class="feature-card"><el-icon><Lock /></el-icon><div><strong>{{ currentWebsite.ssl_enabled ? t('website.settingsDrawer.sslEnabled') : t('website.settingsDrawer.sslDisabled') }}</strong><p>{{ currentWebsite.certificate_expires_at ? t('website.settingsDrawer.certificateExpires', { time: formatTime(currentWebsite.certificate_expires_at) }) : t('website.settingsDrawer.certificateAvailable') }}</p></div><el-button v-if="canManageSsl" type="primary" :disabled="!canWrite" @click="openCertificate">{{ t('website.settingsDrawer.manageSsl') }}</el-button></div>
+            <div class="feature-card"><el-icon><Lock /></el-icon><div><strong>{{ currentWebsite.ssl_enabled ? t('website.settingsDrawer.sslEnabled') : t('website.settingsDrawer.sslDisabled') }}</strong><p>{{ currentWebsite.certificate_expires_at ? t('website.settingsDrawer.certificateExpires', { time: formatTime(currentWebsite.certificate_expires_at) }) : t('website.settingsDrawer.certificateAvailable') }}</p></div><el-button v-if="canManageSsl" type="primary" @click="openCertificate">{{ t('website.settingsDrawer.manageSsl') }}</el-button></div>
           </section>
 
           <section v-else-if="activeMenu === 'php'" class="setting-panel">

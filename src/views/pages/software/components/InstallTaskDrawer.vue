@@ -53,6 +53,7 @@ const operationLabel = computed(() => {
     upgrade: t('layout.operation.upgrade', 'Upgrade'),
     uninstall: t('layout.operation.uninstall', 'Uninstall'),
     tengine_migrate: t('software.tengineMigration', 'Migrate and upgrade Tengine'),
+    web_switch: t('software.switchWebEngine', 'Switch Web engine'),
     nginx_migrate: t('software.nginxMigration', 'Migrate and upgrade Nginx'),
     redis_migrate: t('software.redisMigration', 'Migrate Redis'),
     start: t('layout.operation.start', 'Start'),
